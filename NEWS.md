@@ -4,7 +4,7 @@
 
 ### Tests
 
-* Improved the test sets for `ActivationCostNode`, `Combustion`, `FlexibleOutput`, `LimitedFlexibleInput`, `MinUpDownTimeNode`, and `StorageEfficiency`.
+* Improved the test sets for `ActivationCostNode`, `Combustion`, `FlexibleOutput`, `InflexibleSource`, `LimitedFlexibleInput`, `MinUpDownTimeNode`, and `StorageEfficiency`.
 * Added `EnergyModelsInvestments` as test dependency.
 
 ### Minor updates

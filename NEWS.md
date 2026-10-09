@@ -2,6 +2,10 @@
 
 ## Unversioned
 
+### Tests
+
+* Improved the test set for `ActivationCostNode`.
+
 ### Minor updates
 
 * Clean-up of the package.

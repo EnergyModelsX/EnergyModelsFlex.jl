@@ -4,7 +4,7 @@
 
 ### Tests
 
-* Improved the test sets for `ActivationCostNode` and `Combustion`.
+* Improved the test sets for `ActivationCostNode`, `Combustion`, and `FlexibleOutput`.
 
 ### Minor updates
 

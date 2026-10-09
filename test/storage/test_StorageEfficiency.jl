@@ -1,152 +1,268 @@
-# Resources used in the tests
+# Declare all resources of the case
 power = ResourceCarrier("Power", 0.0)
 aux = ResourceCarrier("Auxiliary", 0.0)
 co2 = ResourceEmit("CO₂", 1.0)
 
+"""
+    stor_eff_case(; kwargs...)
+
+Create the `Case` and `modeltype` for the `StorageEfficiency` tests. A power source that is
+only available in the first two operational periods supplies a sink directly and charges
+the storage, which requires an auxiliary resource for charging and covers the demand of the
+remaining periods. The charge and discharge efficiencies differ to distinguish them. In the
+second strategic period, the level capacity limits the stored energy to the demand, so that
+the sink has a deficit caused by the discharge efficiency.
+"""
 function stor_eff_case(;
-    input = Dict(power => 0.98, aux => 0.05),
-    output = Dict(power => 0.98),
-    stor_res = power,
-    charge_cap = FixedProfile(2),
-    level_cap = FixedProfile(5),
-    charge_opex_fixed = FixedProfile(1e3),
-    level_opex_fixed = FixedProfile(4e3),
-)
-    # Declare the resources and the time structure
-    𝒫 = [power, aux, co2]
-    𝒯 = TwoLevel(2, 2, SimpleTimes(5, 1))
-
-    # Create the nodes
-    src_power = RefSource(
-        "source_power",
-        OperationalProfile([2, 4, 1, 0, 0]),
-        StrategicProfile([200, 5]),
-        FixedProfile(0),
-        Dict(power => 1),
-    )
-    src_aux = RefSource(
-        "source_auxiliary",
-        FixedProfile(100),
-        FixedProfile(0),
-        FixedProfile(0),
-        Dict(aux => 1),
-    )
-    stor = StorageEfficiency{CyclicStrategic}(
-        "storage",
-        StorCapOpex(charge_cap, FixedProfile(1e-4), charge_opex_fixed),
-        StorCapOpex(level_cap, FixedProfile(0), level_opex_fixed),
-        stor_res,
-        input,
-        output,
-    )
-    snk = RefSink(
-        "sink",
-        StrategicProfile([1, 2]),
-        Dict(:surplus => FixedProfile(1), :deficit => FixedProfile(1e6)),
-        Dict(power => 1),
-    )
-    𝒩 = [src_power, src_aux, stor, snk]
-
-    # Create the links
-    ℒ = [
-        Direct("source_power-storage", src_power, stor),
-        Direct("source_auxiliary-storage", src_aux, stor),
-        Direct("source_power-sink", src_power, snk),
-        Direct("storage-sink", stor, snk),
-    ]
-
-    # Create the EMB case, the modeltype and the JuMP model
+    𝒯 = TwoLevel(2, 1, SimpleTimes([2, 1, 1, 2, 1]); op_per_strat = 7.0),
+    level = StorCapOpex(FixedProfile(5), FixedProfile(0), FixedProfile(0)),
+    output = Dict(power => 0.96),
     modeltype = OperationalModel(
         Dict(co2 => FixedProfile(100)),
-        Dict(co2 => FixedProfile(100)),
+        Dict(co2 => FixedProfile(0)),
         co2,
-    )
+    ),
+)
+    # Define the different resources
+    𝒫 = [power, aux, co2]
+
+    # Create the nodes
+    𝒩 = [
+        RefSource(
+            "power source",
+            OperationalProfile([5, 5, 0, 0, 0]),
+            OperationalProfile([5, 10, 0, 0, 0]),
+            FixedProfile(0),
+            Dict(power => 1),
+        ),
+        RefSource(
+            "auxiliary source",
+            FixedProfile(100),
+            FixedProfile(0),
+            FixedProfile(0),
+            Dict(aux => 1),
+        ),
+        StorageEfficiency{CyclicStrategic}(
+            "storage",
+            StorCapOpex(FixedProfile(2), FixedProfile(0), FixedProfile(0)),
+            level,
+            power,
+            Dict(power => 0.94, aux => 0.05),
+            output,
+        ),
+        RefSink(
+            "power demand",
+            StrategicProfile([FixedProfile(1), OperationalProfile([2, 2, 0, 0, 5])]),
+            Dict(:surplus => FixedProfile(1), :deficit => FixedProfile(1e4)),
+            Dict(power => 1),
+        ),
+    ]
+
+    # Connect the nodes
+    ℒ = [
+        Direct("power source-storage", 𝒩[1], 𝒩[3]),
+        Direct("auxiliary source-storage", 𝒩[2], 𝒩[3]),
+        Direct("power source-power demand", 𝒩[1], 𝒩[4]),
+        Direct("storage-power demand", 𝒩[3], 𝒩[4]),
+    ]
+
+    # Input data structure
     case = Case(𝒯, 𝒫, [𝒩, ℒ])
+
+    return case, modeltype
+end
+
+function stor_eff_model(; kwargs...)
+    case, modeltype = stor_eff_case(; kwargs...)
     m = create_model(case, modeltype)
-    set_optimizer(m, OPTIMIZER)
     return m, case, modeltype
 end
 
-
 # Test that the fields of a `StorageEfficiency` are correctly checked
-# - EMB.check_node(n::StorageEfficiency, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
-@testset "StorageEfficiency | Test checks" begin
+# - EMB.check_node(n::StorageEfficiency, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
+@testset "Check functions" begin
     # Set the global to true to suppress the error message
     EMB.TEST_ENV = true
-    # Test that a wrong capacity is caught by the checks
-    @test_throws AssertionError stor_eff_case(; charge_cap = FixedProfile(-25))
-    @test_throws AssertionError stor_eff_case(; level_cap = FixedProfile(-25))
 
-    # Test that a wrong fixed OPEX is caught by the checks
-    @test_throws AssertionError stor_eff_case(; charge_opex_fixed = FixedProfile(-100))
-    @test_throws AssertionError stor_eff_case(; level_opex_fixed = FixedProfile(-100))
+    # Test that the default checks are called through a negative level capacity
+    level = StorCapOpex(FixedProfile(-5), FixedProfile(0), FixedProfile(0))
+    @test_throws AssertionError stor_eff_model(; level)
 
-    # Test that a wrong input dictionary is caught by the checks
-    @test_throws AssertionError stor_eff_case(; input = Dict(power => -1.0))
+    # Test that the dictionary `output` can only include the stored resource
+    @test_throws AssertionError stor_eff_model(; output = Dict(power => 0.96, aux => 0.02))
 
-    # Test that a wrong output dictionary is caught by the checks
-    @test_throws AssertionError stor_eff_case(; output = Dict(power => -1.0))
-    @test_throws AssertionError stor_eff_case(; output = Dict(power => 0.98, aux => 0.02))
-
-    # Set the global again to false
+    # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false
 end
 
-# Test that the utility functions are working
-@testset "StorageEfficiency | Utility functions" begin
-    # Create the model
-    m, case, modeltype = stor_eff_case()
+# Test that the utility functions of a `StorageEfficiency` return the correct values
+@testset "Utility functions" begin
+    # Create the node
+    stor = StorageEfficiency{CyclicStrategic}(
+        "storage",
+        StorCapOpex(FixedProfile(2), FixedProfile(1), FixedProfile(1e3)),
+        StorCapOpex(FixedProfile(5), FixedProfile(2), FixedProfile(4e3)),
+        power,
+        Dict(power => 0.94, aux => 0.05),
+        Dict(power => 0.96),
+        ExtensionData[],
+    )
 
-    # Extract the sets and variables
-    stor = get_nodes(case)[3]
+    @testset "Identification functions" begin
+        # Functions of EnergyModelsBase
+        @test has_input(stor)
+        @test has_output(stor)
+        @test !has_capacity(stor)
+        @test has_opex(stor)
+        @test !has_emissions(stor)
+        @test has_charge(stor)
+        @test EMB.has_charge_cap(stor)
+        @test EMB.has_charge_OPEX_fixed(stor)
+        @test EMB.has_charge_OPEX_var(stor)
+        @test !has_discharge(stor)
+        @test !EMB.has_discharge_cap(stor)
+        @test !EMB.has_discharge_OPEX_fixed(stor)
+        @test !EMB.has_discharge_OPEX_var(stor)
+        @test EMB.has_level_OPEX_fixed(stor)
+        @test EMB.has_level_OPEX_var(stor)
+    end
 
-    # Test the EMB utility functions
-    @test charge(stor) == StorCapOpex(FixedProfile(2), FixedProfile(1e-4), FixedProfile(1e3))
-    @test level(stor) == StorCapOpex(FixedProfile(5), FixedProfile(0), FixedProfile(4e3))
-    @test storage_resource(stor) == power
-    @test inputs(stor) == [power, aux] || inputs(stor) == [aux, power]
-    @test inputs(stor, power) == 0.98
-    @test inputs(stor, aux) == 0.05
-    @test outputs(stor) == [power]
-    @test outputs(stor, power) == 0.98
-    @test node_data(stor) == ExtensionData[]
+    @testset "Extraction functions" begin
+        # Functions of EnergyModelsBase
+        @test charge(stor) == StorCapOpex(FixedProfile(2), FixedProfile(1), FixedProfile(1e3))
+        @test level(stor) == StorCapOpex(FixedProfile(5), FixedProfile(2), FixedProfile(4e3))
+        @test storage_resource(stor) == power
+        @test issetequal(inputs(stor), [power, aux])
+        @test inputs(stor, power) == 0.94
+        @test inputs(stor, aux) == 0.05
+        @test outputs(stor) == [power]
+        @test outputs(stor, power) == 0.96
+        @test node_data(stor) == ExtensionData[]
+    end
 end
 
+# Test that all constructors of a `StorageEfficiency` result in the same node
+@testset "Constructor methods" begin
+    args = (
+        "storage",
+        StorCapOpex(FixedProfile(2), FixedProfile(1), FixedProfile(1e3)),
+        StorCapOpex(FixedProfile(5), FixedProfile(2), FixedProfile(4e3)),
+        power,
+        Dict(power => 0.94, aux => 0.05),
+        Dict(power => 0.96),
+    )
+    fnames = fieldnames(StorageEfficiency)
 
-# Test that the constraint implementation is working correctly
-@testset "StorageEfficiency | Constraint implementation" begin
-    # Create and optimize the model
-    m, case, modeltype = stor_eff_case()
-    optimize!(m)
+    # Create the reference node through the inner constructor and test the constructor
+    # without the field `data`
+    n_ref = StorageEfficiency{CyclicStrategic}(args..., ExtensionData[])
+    n_def = StorageEfficiency{CyclicStrategic}(args...)
+    @test all(getproperty(n_def, field) == getproperty(n_ref, field) for field ∈ fnames)
+end
 
-    # Extract the sets and variables
-    stor, snk = get_nodes(case)[[3, 4]]
-    𝒯 = get_time_struct(case)
-    𝒯ᴵⁿᵛ = strategic_periods(𝒯)
-    snk_deficit = value.(m[:sink_deficit][snk, :])
-    stor_lvl = value.(m[:stor_level][stor, :])
-    stor_charge = value.(m[:stor_charge_use][stor, :])
-    stor_discharge = value.(m[:stor_discharge_use][stor, :])
-    stor_in = value.(m[:flow_in][stor, :, :])
-    stor_out = value.(m[:flow_out][stor, :, :])
+# Test that the constraints of a `StorageEfficiency` are correctly implemented
+@testset "Constraint implementation" begin
+    function stor_eff_standard_test(m, case)
+        # Extract the individual elements
+        n = get_nodes(case)[3]
+        𝒯 = get_time_struct(case)
+        p_stor = storage_resource(n)
+        𝒫ᵃᵈᵈ = setdiff(inputs(n), [p_stor])
 
-    # Test that the capacity constraints are not violated
-    @test all(stor_charge[t] ⪅ capacity(charge(stor), t) for t ∈ 𝒯)
+        # Reassign the values of the variables
+        var_in = value.(m[:flow_in][n, :, :])
 
-    # Test that the input flows are correctly calculated
-    # - EMB.constraints_flow_in(m, n::StorageEfficiency, 𝒯::TimeStructure, ::EnergyModel)
-    @test all(stor_charge[t] ≈ stor_in[t, power] * inputs(stor, power) for t ∈ 𝒯)
-    @test all(
-        stor_charge[t] ≈ stor_in[t, aux] * inputs(stor, power) / inputs(stor, aux)
-    for t ∈ 𝒯)
-    @test all(stor_in[t, aux] ≈ stor_in[t, power] * inputs(stor, aux) for t ∈ 𝒯)
+        # Test that the charge usage is the inlet flow of the stored resource scaled with
+        # its conversion factor and that the additional inlet flows are proportional to it
+        # - EMB.constraints_flow_in(m, n::StorageEfficiency, 𝒯::TimeStructure, ::EnergyModel)
+        @test all(
+            isapprox(
+                value(m[:stor_charge_use][n, t]),
+                var_in[t, p_stor] * inputs(n, p_stor);
+                atol = TEST_ATOL,
+            )
+        for t ∈ 𝒯)
+        @test all(
+            isapprox(var_in[t, p], var_in[t, p_stor] * inputs(n, p); atol = TEST_ATOL)
+        for t ∈ 𝒯, p ∈ 𝒫ᵃᵈᵈ)
 
-    # Test that the output flows are correctly calculated
-    # - EMB.constraints_flow_out(m, n::StorageEfficiency, 𝒯::TimeStructure, ::EnergyModel)
-    @test all(stor_discharge[t] * outputs(stor, power) ≈ stor_out[t, power] for t ∈ 𝒯)
+        # Test that the outlet flow of the stored resource is the discharge usage scaled
+        # with its conversion factor
+        # - EMB.constraints_flow_out(m, n::StorageEfficiency, 𝒯::TimeStructure, ::EnergyModel)
+        @test all(
+            isapprox(
+                value(m[:flow_out][n, t, p_stor]),
+                value(m[:stor_discharge_use][n, t]) * outputs(n, p_stor);
+                atol = TEST_ATOL,
+            )
+        for t ∈ 𝒯)
+    end
 
-    # Test that there is a deficit in the sink in the second strategic period due to the
-    # increased demand and that this deficit incorporates the charging loss
-    @test all(snk_deficit[t] ≈ 0 for t ∈ 𝒯ᴵⁿᵛ[1], atol ∈ TEST_ATOL)
-    @test sum(snk_deficit[t] for t ∈ 𝒯ᴵⁿᵛ[2]) ≈ 2 * 5 - 5 - 2 * 0.98^2 atol = TEST_ATOL
+    # Create, optimize, and test the model through the standard tests
+    stor_eff_optimize =
+        (; kwargs...) ->
+            element_optimize(stor_eff_model, stor_eff_standard_test; kwargs...)
+
+    @testset "Base case" begin
+        # Create and optimize the model
+        m, case, modeltype = stor_eff_optimize()
+        n = get_nodes(case)[3]
+        sink = get_nodes(case)[4]
+        𝒯 = get_time_struct(case)
+
+        # Test the charging of the storage. The charge capacity of 2 is used fully in
+        # period 1 (2 h, price of 5 compared to 10 in period 2)
+        # Sp1: Energy of 4 / 0.96 for the demand of 1 in periods 3 to 5 (4 h)
+        # Sp2: Level capacity of 5 binding (the demand of 5 in period 5 requires 5 / 0.96)
+        # - EMB.constraints_flow_in(m, n::StorageEfficiency, 𝒯::TimeStructure, ::EnergyModel)
+        exp_charge = StrategicProfile([
+            OperationalProfile([2, 4 / 0.96 - 4, 0, 0, 0]),
+            OperationalProfile([2, 1, 0, 0, 0]),
+        ])
+        @test all(
+            isapprox(value(m[:stor_charge_use][n, t]), exp_charge[t]; atol = TEST_ATOL)
+        for t ∈ 𝒯)
+        exp_val = Dict(
+            power => t -> exp_charge[t] / 0.94,
+            aux => t -> exp_charge[t] / 0.94 * 0.05,
+        )
+        @test all(
+            isapprox(value(m[:flow_in][n, t, p]), exp_val[p](t); atol = TEST_ATOL)
+        for t ∈ 𝒯, p ∈ inputs(n))
+
+        # Test the discharging of the storage
+        # Sp1: Demand of 1 in periods 3 to 5
+        # Sp2: Full level of 5 discharged for the demand in period 5
+        # - EMB.constraints_flow_out(m, n::StorageEfficiency, 𝒯::TimeStructure, ::EnergyModel)
+        exp_discharge = StrategicProfile([
+            OperationalProfile([0, 0, 1, 1, 1] / 0.96),
+            OperationalProfile([0, 0, 0, 0, 5]),
+        ])
+        @test all(
+            isapprox(
+                value(m[:stor_discharge_use][n, t]),
+                exp_discharge[t];
+                atol = TEST_ATOL,
+            )
+        for t ∈ 𝒯)
+        @test all(
+            isapprox(
+                value(m[:flow_out][n, t, power]),
+                exp_discharge[t] * 0.96;
+                atol = TEST_ATOL,
+            )
+        for t ∈ 𝒯)
+
+        # Test the resulting deficit in the sink
+        # Sp1: Demand covered by the storage
+        # Sp2: Discharge efficiency applied to the full level in period 5
+        # - EMB.constraints_flow_out(m, n::StorageEfficiency, 𝒯::TimeStructure, ::EnergyModel)
+        exp_val = StrategicProfile([
+            OperationalProfile([0, 0, 0, 0, 0]),
+            OperationalProfile([0, 0, 0, 0, 5 - 5 * 0.96]),
+        ])
+        @test all(
+            isapprox(value(m[:sink_deficit][sink, t]), exp_val[t]; atol = TEST_ATOL)
+        for t ∈ 𝒯)
+    end
 end

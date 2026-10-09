@@ -1,60 +1,216 @@
+# Declare all resources of the case
+power = ResourceCarrier("Power", 0.0)
+co2 = ResourceEmit("CO₂", 1.0)
 
-Power = ResourceCarrier("Power", 0.0)
-CO2 = ResourceEmit("CO2", 1.0)
-𝒫 = [Power, CO2]
+"""
+    ppa_case(; kwargs...)
 
-source_1 = PayAsProducedPPA(
-    1,
-    FixedProfile(5),
-    OperationalProfile([1, 3, 4, 5, 0] / 5),
-    StrategicProfile([200, 5]),
-    FixedProfile(0),
-    Dict(Power => 1),
+Create the `Case` and `modeltype` for the `PayAsProducedPPA` tests. The node and a flexible
+source supply a sink. The flexible source is cheaper than the node in the first and more
+expensive in the second strategic period. The demand is below the available production of
+the node in some periods of both strategic periods, so that the node curtails its
+production. As the node is paid for its available production, it is dispatched before the
+cheaper source.
+"""
+function ppa_case(;
+    𝒯 = TwoLevel(2, 1, SimpleTimes([1, 1, 2, 2, 2]); op_per_strat = 16.0),
+    cap = FixedProfile(5),
+    profile = OperationalProfile([1, 3, 4, 5, 0] / 5),
+    modeltype = OperationalModel(
+        Dict(co2 => FixedProfile(100)),
+        Dict(co2 => FixedProfile(0)),
+        co2,
+    ),
 )
-source_2 = RefSource(
-    2,
-    FixedProfile(4),
-    StrategicProfile([200, 5]),
-    FixedProfile(0),
-    Dict(Power => 1),
-)
-sink = RefSink(
-    3,
-    StrategicProfile([1, 5]),
-    Dict(:surplus => FixedProfile(1), :deficit => FixedProfile(1e4)),
-    Dict(Power => 1),
-)
+    # Define the different resources
+    𝒫 = [power, co2]
 
-# Creating and solving the model
-𝒯 = TwoLevel(2, 2, SimpleTimes(5, 2))
-𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+    # Create the nodes
+    𝒩 = [
+        PayAsProducedPPA(
+            "PPA",
+            cap,
+            profile,
+            StrategicProfile([200, 5]),
+            FixedProfile(0),
+            Dict(power => 1),
+        ),
+        RefSource(
+            "flexible source",
+            FixedProfile(5),
+            StrategicProfile([1, 10]),
+            FixedProfile(0),
+            Dict(power => 1),
+        ),
+        RefSink(
+            "power demand",
+            StrategicProfile([1, 4]),
+            Dict(:surplus => FixedProfile(1), :deficit => FixedProfile(1e4)),
+            Dict(power => 1),
+        ),
+    ]
 
-𝒩 = [source_1, source_2, sink]
-ℒ = [
-    Direct(13, source_1, sink),
-    Direct(23, source_2, sink),
-]
-model = OperationalModel(
-    Dict(CO2 => FixedProfile(100)),
-    Dict(CO2 => FixedProfile(100)),
-    CO2,
-)
-case = Case(𝒯, 𝒫, [𝒩, ℒ])
-m = EMB.run_model(case, model, OPTIMIZER)
+    # Connect the nodes
+    ℒ = [
+        Direct("PPA-power demand", 𝒩[1], 𝒩[3]),
+        Direct("flexible source-power demand", 𝒩[2], 𝒩[3]),
+    ]
 
-general_tests(m)
+    # Input data structure
+    case = Case(𝒯, 𝒫, [𝒩, ℒ])
 
-# We only have curtailment in the first strategic period
-@test sum(value.(m[:curtailment][source_1, t]) > 0 for t ∈ 𝒯) == 3
-@test all(
-    value.(m[:cap_use][source_1, t]) + value.(m[:curtailment][source_1, t]) ≈
-    EMR.profile(source_1, t) * value.(m[:cap_inst][source_1, t]) for t ∈ 𝒯, atol ∈ TEST_ATOL
-)
+    return case, modeltype
+end
 
-@test all(
-    value(m[:opex_var][source_1, t_inv]) ≈ sum(
-        (value(m[:cap_use][source_1, t]) + value(m[:curtailment][source_1, t])) *
-        EMB.opex_var(source_1, t) *
-        EMB.scale_op_sp(t_inv, t) for t ∈ t_inv
-    ) for t_inv ∈ 𝒯ᴵⁿᵛ, atol ∈ TEST_ATOL
-)
+function ppa_model(; kwargs...)
+    case, modeltype = ppa_case(; kwargs...)
+    m = create_model(case, modeltype)
+    return m, case, modeltype
+end
+
+# Test that the fields of a `PayAsProducedPPA` are correctly checked
+# - EMB.check_node_default(n::Source, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
+@testset "Check functions" begin
+    # Set the global to true to suppress the error message
+    EMB.TEST_ENV = true
+
+    # Test that the default checks are called through a negative capacity
+    @test_throws AssertionError ppa_model(; cap = FixedProfile(-5))
+
+    # FIXME: The profile is not checked, as `EnergyModelsRenewableProducers` defines
+    #        `check_node` for `NonDisRES` only and the node falls back to the default checks
+    #        of a `Source`, so the model is created. Replace by `@test_throws AssertionError`
+    #        once the check is implemented
+    @test isa(ppa_model(; profile = FixedProfile(1.5))[1], Model)
+    @test isa(ppa_model(; profile = FixedProfile(-0.2))[1], Model)
+
+    # Set the global to false to allow for error messages again
+    EMB.TEST_ENV = false
+end
+
+# Test that the utility functions of a `PayAsProducedPPA` return the correct values
+@testset "Utility functions" begin
+    # Create the node and a time structure for the indexed extraction functions
+    𝒯 = TwoLevel(2, 1, SimpleTimes(5, 1))
+    opex = StrategicProfile([200, 5])
+    ppa = PayAsProducedPPA(
+        "PPA",
+        FixedProfile(5),
+        FixedProfile(0.8),
+        opex,
+        FixedProfile(10),
+        Dict(power => 1),
+        ExtensionData[],
+    )
+
+    @testset "Identification functions" begin
+        # Functions of EnergyModelsBase
+        @test !has_input(ppa)
+        @test has_output(ppa)
+        @test has_capacity(ppa)
+        @test has_opex(ppa)
+        @test !has_emissions(ppa)
+    end
+
+    @testset "Extraction functions" begin
+        # Functions of EnergyModelsBase
+        @test capacity(ppa) == FixedProfile(5)
+        @test all(capacity(ppa, t) == 5 for t ∈ 𝒯)
+        @test opex_var(ppa) == opex
+        @test all(opex_var(ppa, t) == opex[t] for t ∈ 𝒯)
+        @test opex_fixed(ppa) == FixedProfile(10)
+        @test all(opex_fixed(ppa, t_inv) == 10 for t_inv ∈ strategic_periods(𝒯))
+        @test inputs(ppa) == Resource[]
+        @test outputs(ppa) == [power]
+        @test outputs(ppa, power) == 1
+        @test node_data(ppa) == ExtensionData[]
+
+        # Functions of EnergyModelsRenewableProducers
+        @test EMR.profile(ppa) == FixedProfile(0.8)
+        @test all(EMR.profile(ppa, t) == 0.8 for t ∈ 𝒯)
+    end
+end
+
+# Test that all constructors of a `PayAsProducedPPA` result in the same node
+@testset "Constructor methods" begin
+    args = (
+        "PPA",
+        FixedProfile(5),
+        FixedProfile(0.8),
+        StrategicProfile([200, 5]),
+        FixedProfile(10),
+        Dict(power => 1),
+    )
+    fnames = fieldnames(PayAsProducedPPA)
+
+    # Create the reference node through the inner constructor and test the constructor
+    # without the field `data`
+    n_ref = PayAsProducedPPA(args..., ExtensionData[])
+    n_def = PayAsProducedPPA(args...)
+    @test all(getproperty(n_def, field) == getproperty(n_ref, field) for field ∈ fnames)
+end
+
+# Test that the constraints of a `PayAsProducedPPA` are correctly implemented
+@testset "Constraint implementation" begin
+    function ppa_standard_test(m, case)
+        # Extract the individual elements
+        ppa = get_nodes(case)[1]
+        𝒯ᴵⁿᵛ = strategic_periods(get_time_struct(case))
+
+        # Test that the variable OPEX includes the curtailed production
+        # - EMB.constraints_opex_var(m, n::PayAsProducedPPA, 𝒯ᴵⁿᵛ, ::EnergyModel)
+        @test all(
+            isapprox(
+                value(m[:opex_var][ppa, t_inv]),
+                sum(
+                    (value(m[:cap_use][ppa, t]) + value(m[:curtailment][ppa, t])) *
+                    opex_var(ppa, t) * EMB.scale_op_sp(t_inv, t)
+                for t ∈ t_inv);
+                atol = TEST_ATOL,
+            )
+        for t_inv ∈ 𝒯ᴵⁿᵛ)
+    end
+
+    # Create, optimize, and test the model through the standard tests
+    ppa_optimize =
+        (; kwargs...) -> element_optimize(ppa_model, ppa_standard_test; kwargs...)
+
+    @testset "Base case" begin
+        # Create and optimize the model
+        m, case, modeltype = ppa_optimize()
+        ppa = get_nodes(case)[1]
+        src = get_nodes(case)[2]
+        𝒯 = get_time_struct(case)
+        𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+
+        # Test that the variable OPEX is charged on the available production (22, i.e.,
+        # capacity × profile × duration), not the delivered one, scaled by 16 / 8 = 2
+        # Sp1: Only 6 delivered
+        # Sp2: Only 20 delivered
+        # - EMB.constraints_opex_var(m, n::PayAsProducedPPA, 𝒯ᴵⁿᵛ, ::EnergyModel)
+        exp_val = StrategicProfile([22 * 200 * 2, 22 * 5 * 2])
+        @test all(
+            isapprox(value(m[:opex_var][ppa, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+        for t_inv ∈ 𝒯ᴵⁿᵛ)
+
+        # Test the dispatch: the node's production is paid whether used or curtailed, so it
+        # is dispatched before the flexible source, even at a price of 200 against 1 in sp1
+        # Sp1: Demand of 1, no available production in period 5
+        # Sp2: Demand of 4, exceeded by the available production in period 4 only
+        # - EMB.constraints_opex_var(m, n::PayAsProducedPPA, 𝒯ᴵⁿᵛ, ::EnergyModel)
+        exp_val = StrategicProfile([
+            OperationalProfile([1, 1, 1, 1, 0]),
+            OperationalProfile([1, 3, 4, 4, 0]),
+        ])
+        @test all(
+            isapprox(value(m[:cap_use][ppa, t]), exp_val[t]; atol = TEST_ATOL)
+        for t ∈ 𝒯)
+        exp_val = StrategicProfile([
+            OperationalProfile([0, 0, 0, 0, 1]),
+            OperationalProfile([3, 1, 0, 0, 4]),
+        ])
+        @test all(
+            isapprox(value(m[:cap_use][src, t]), exp_val[t]; atol = TEST_ATOL)
+        for t ∈ 𝒯)
+    end
+end

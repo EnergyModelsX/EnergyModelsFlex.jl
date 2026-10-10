@@ -47,8 +47,7 @@ include("utils.jl")
         for node_type ∈
             [
             "MultipleInputSink",
-            "BinaryMultipleInputSinkStrat",
-            "ContinuousMultipleInputSinkStrat",
+            "MultipleInputSinkStrat",
             "PeriodDemandSink",
             "LoadShiftingNode",
         ]

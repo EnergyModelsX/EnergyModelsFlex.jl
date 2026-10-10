@@ -32,19 +32,3 @@ function element_optimize(el_mod_fun::Function, el_test_fun::Function; kwargs...
     el_test_fun(m, case)
     return m, case, modeltype
 end
-
-"""
-    general_tests(m)
-
-Perform general tests on the optimization model `m`, such as checking for optimality.
-"""
-function general_tests(m)
-    # Check if the solution is optimal.
-    @testset "optimal solution" begin
-        @test termination_status(m) == MOI.OPTIMAL
-
-        if termination_status(m) != MOI.OPTIMAL
-            @show termination_status(m)
-        end
-    end
-end

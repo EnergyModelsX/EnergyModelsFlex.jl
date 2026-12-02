@@ -125,11 +125,8 @@ end
     # Test that the residual heat resource is included in the dictionary `output`
     @test_throws AssertionError combustion_model(; output = Dict(power => 0.95))
 
-    # FIXME: A conversion factor of 0 of the residual heat resource passes the default
-    #        checks, as these only require non-negative values, and the model creation
-    #        fails in JuMP when `constraints_flow_in` divides by the conversion factor;
-    #        Replace by `@test_throws AssertionError` once the check is implemented
-    @test_throws ErrorException combustion_model(; output = Dict(power => 0.95, heat => 0))
+    # Test that the conversion factor of the residual heat resource is positive
+    @test_throws AssertionError combustion_model(; output = Dict(power => 0.95, heat => 0))
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

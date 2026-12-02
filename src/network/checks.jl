@@ -106,6 +106,8 @@ This method checks that a `Combustion` node is valid.
  - The values of the dictionary `limit` are required to not be larger than 1.
  - The keys of the dictionary `limit` are required to be included in the dictionary `input`.
  - The resource in the `heat_res` field must be in the dictionary `output`.
+ - The value of the resource in the `heat_res` field in the dictionary `output` is required
+   to be positive.
 """
 function EMB.check_node(n::Combustion, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
     check_input(n)
@@ -116,6 +118,15 @@ function EMB.check_node(n::Combustion, 𝒯, modeltype::EnergyModel, check_timep
         heat_resource(n) ∈ outputs(n),
         "The resource in the `heat_res` field must be in the dictionary `output`.",
     )
+
+    # The conversion factor of the residual heat appears in a denominator
+    if heat_resource(n) ∈ outputs(n)
+        @assert_or_log(
+            outputs(n, heat_resource(n)) > 0,
+            "The value for the resource in the `heat_res` field in the Dictionary " *
+            "`output` must be positive (as it appears in a denominator)."
+        )
+    end
 end
 
 """

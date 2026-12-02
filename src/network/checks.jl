@@ -137,7 +137,7 @@ This method checks that a `FlexibleOutput` node is valid.
 ## Checks
  - The field `cap` is required to be non-negative.
  - The values of the dictionary `input` are required to be non-negative.
- - The values of the dictionary `output` are required to be positive.
+ - The values of the dictionary `output` are required to be positive, except for CO₂.
  - The value of the field `opex_fixed` is required to be non-negative and
    accessible through a `StrategicPeriod` as outlined in the function
    `check_fixed_opex(n, 𝒯ᴵⁿᵛ, check_timeprofiles)`.
@@ -148,9 +148,11 @@ function EMB.check_node(
     modeltype::EnergyModel,
     check_timeprofiles::Bool,
 )
+    # CO₂ is excluded as its conversion factor never appears in a denominator
     @assert_or_log(
-        all(outputs(n, p) > 0 for p ∈ outputs(n)),
-        "The values for the Dictionary `output` must be positive (as they appear in a denominator)."
+        all(outputs(n, p) > 0 for p ∈ EMB.res_not(outputs(n), co2_instance(modeltype))),
+        "The values for the Dictionary `output` must be positive (as they appear in a " *
+        "denominator), except for CO₂."
     )
     EMB.check_node_default(n, 𝒯, modeltype, check_timeprofiles)
 end

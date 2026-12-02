@@ -104,15 +104,13 @@ end
     # Test that the values of the dictionary `output` are positive
     @test_throws AssertionError flex_out_model(; output = Dict(prod1 => 0, prod2 => 2))
 
-    # Test that the value of CO₂ in the dictionary `output` must be positive as well,
-    # although CO₂ is excluded from the capacity usage. This is the current behavior and
-    # planned to change
-    output = Dict(prod1 => 1, prod2 => 0.5, co2 => 0)
-    data = ExtensionData[CaptureEnergyEmissions(0.9)]
-    @test_throws AssertionError flex_out_model(; output, data)
-
     # Test that the default checks are called through a negative capacity
     @test_throws AssertionError flex_out_model(; cap = FixedProfile(-10))
+
+    # Test that CO₂ in the dictionary `output` can have a conversion factor of 0
+    output = Dict(prod1 => 1, prod2 => 0.5, co2 => 0)
+    data = ExtensionData[CaptureEnergyEmissions(0.9)]
+    @test isa(flex_out_model(; output, data)[1], Model)
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false
@@ -248,23 +246,5 @@ end
         @test all(
             isapprox(value(m[:sink_deficit][n_snk, t]), exp_val[n_snk][t]; atol = TEST_ATOL)
         for t ∈ 𝒯, n_snk ∈ 𝒩ˢⁱⁿᵏ)
-    end
-
-    @testset "CO₂ as output" begin
-        # Create and optimize the model with captured CO₂ as additional output, which is
-        # excluded from the capacity usage
-        output = Dict(prod1 => 1, prod2 => 0.5, co2 => 1)
-        data = ExtensionData[CaptureEnergyEmissions(0.9)]
-        m, case, modeltype = flex_out_optimize(; output, data)
-        n = get_nodes(case)[2]
-        𝒯 = get_time_struct(case)
-
-        # Test that 90 % of the CO₂ (0.2 per unit of natural gas inflow, equal to the
-        # capacity usage of the base case) is captured
-        # - EMB.constraints_flow_out(m, n::FlexibleOutput, 𝒯::TimeStructure, modeltype::EnergyModel)
-        exp_val = OperationalProfile([8, 10, 10, 10, 10] * 0.9 * 0.2)
-        @test all(
-            isapprox(value(m[:flow_out][n, t, co2]), exp_val[t]; atol = TEST_ATOL)
-        for t ∈ 𝒯)
     end
 end

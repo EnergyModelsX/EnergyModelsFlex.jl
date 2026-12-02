@@ -14,6 +14,10 @@
 
 * Clean-up of the package.
 
+### Bug fixes
+
+* Added or adjusted checks in the existing methods of `MinUpDownTimeNode`.
+
 ### Documentation
 
 * Corrected typos and stale descriptions in all docstrings and comments.

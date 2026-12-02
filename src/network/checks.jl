@@ -5,7 +5,7 @@ This method checks that a [`MinUpDownTimeNode`](@ref) node is valid.
 
 It reuses the standard checks of a `NetworkNode` node through calling the function
 [`EMB.check_node_default`](@extref EnergyModelsBase.check_node_default), but adds
-additional checks on the fields `load_min` and `load_max`.
+additional checks on the fields `load_min`, `load_max`, `min_time_up`, and `min_time_down`.
 
 ## Checks
 - The field `cap` is required to be non-negative.
@@ -16,6 +16,10 @@ additional checks on the fields `load_min` and `load_max`.
 - The values of the dictionary `output` are required to be non-negative.
 - The field `load_min` is required to be greater than zero.
 - The field `load_min` is required to be not larger than the field `load_max`.
+- The field `min_time_up` is required to be greater than zero and not larger than the
+  total duration of the operational periods of every strategic period.
+- The field `min_time_down` is required to be greater than zero and not larger than the
+  total duration of the operational periods of every strategic period.
 """
 function EMB.check_node(
     n::MinUpDownTimeNode,
@@ -34,6 +38,23 @@ function EMB.check_node(
     @assert_or_log(
         n.load_min ≤ n.load_max,
         "The minimum capacity must not be larger than maximum capacity."
+    )
+
+    # The minimum times must be positive and fit into every strategic period
+    @assert_or_log(
+        all(
+            0 < n.min_time_up ≤ sum(duration(t) for t ∈ t_inv)
+        for t_inv ∈ strategic_periods(𝒯)),
+        "The field `min_time_up` must be greater than zero and not larger than the " *
+        "total duration of the operational periods of a strategic period."
+    )
+
+    @assert_or_log(
+        all(
+            0 < n.min_time_down ≤ sum(duration(t) for t ∈ t_inv)
+        for t_inv ∈ strategic_periods(𝒯)),
+        "The field `min_time_down` must be greater than zero and not larger than the " *
+        "total duration of the operational periods of a strategic period."
     )
 end
 

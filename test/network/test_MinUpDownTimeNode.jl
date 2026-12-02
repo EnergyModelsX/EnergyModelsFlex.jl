@@ -94,19 +94,13 @@ end
     @test_throws AssertionError min_up_down_model(; load_min = 0)
     @test_throws AssertionError min_up_down_model(; load_min = 10, load_max = 5)
 
-    # FIXME: Non-positive minimum times are not caught by the checks, so the model creation
-    #        fails with an empty sum in the minimum time constraints (`MethodError` in Julia
-    #        1.10, `ArgumentError` from Julia 1.11 on). Replace by an `AssertionError` test
-    #        once a check is implemented
-    @test_throws Union{ArgumentError, MethodError} min_up_down_model(; min_time_up = 0)
-    @test_throws Union{ArgumentError, MethodError} min_up_down_model(; min_time_down = 0)
+    # Test that the minimum times are positive
+    @test_throws AssertionError min_up_down_model(; min_time_up = 0)
+    @test_throws AssertionError min_up_down_model(; min_time_down = 0)
 
-    # FIXME: Minimum times longer than the operational periods of a strategic period (8 h)
-    #        are not caught by the checks, so the model creation fails when selecting the
-    #        preceding periods. Replace by `@test_throws AssertionError` once a check is
-    #        implemented
-    @test_throws BoundsError min_up_down_model(; min_time_up = 10)
-    @test_throws BoundsError min_up_down_model(; min_time_down = 10)
+    # Test that the minimum times are not longer than a strategic period (8 h)
+    @test_throws AssertionError min_up_down_model(; min_time_up = 10)
+    @test_throws AssertionError min_up_down_model(; min_time_down = 10)
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

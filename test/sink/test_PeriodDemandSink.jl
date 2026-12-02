@@ -7,6 +7,10 @@ warn_capacity =
     "The scaled summation of the capacity in each operational period is " *
     "smaller than the strategic demand in at least one strategic period. As a " *
     "consequence, a deficit for `demand_sink_strat_deficit` is guaranteed."
+warn_min_cap =
+    "The minimum demand of at least one demand period is larger than the capacity " *
+    "within the demand period. As a consequence, a deficit for `demand_sink_deficit` " *
+    "is guaranteed."
 warn_min_sum =
     "The sum of the minimum period demands is in at least one strategic period " *
     "larger than 1. As a consequence, a deficit for `demand_sink_deficit` is " *
@@ -19,6 +23,14 @@ warn_min_above_max =
     "The minimum demand through the field `period_min` is larger than the " *
     "maximum demand through the field `period_max` in at least one demand " *
     "period resulting in a guaranteed penalty"
+
+# Declare the model type of the investment cases of both sinks and of the checks
+inv_modeltype = InvestmentModel(
+    Dict(co2 => FixedProfile(10)),
+    Dict(co2 => FixedProfile(0)),
+    co2,
+    0.0,
+)
 
 """
     per_dem_case(snk; kwargs...)
@@ -208,7 +220,29 @@ end
         @test_throws AssertionError strat_per_dem_snk_model(; strat_demand)
 
         # Test that a warning is logged if the capacity cannot satisfy the strategic demand
-        @test_logs (:warn, warn_capacity) strat_per_dem_snk_model(; cap = FixedProfile(2))
+        # (small minimum demands avoid the warning on the demand periods)
+        cap = FixedProfile(2)
+        per_min = PartitionProfile([0.1, 0.1, 0.1])
+        @test_logs (:warn, warn_capacity) strat_per_dem_snk_model(; cap, per_min)
+
+        # Test that a warning is logged if the capacity cannot satisfy the minimum demand of
+        # a demand period (20 in the second strategic period against 4 * 4 = 16), but not if
+        # the capacity can be increased through investments
+        cap = FixedProfile(4)
+        per_min = PartitionProfile([0.2, 0.5, 0.1])
+        @test_logs (:warn, warn_min_cap) strat_per_dem_snk_model(; cap, per_min)
+        inv_data = SingleInvData(
+            FixedProfile(400),
+            FixedProfile(20),
+            ContinuousInvestment(FixedProfile(0), FixedProfile(20)),
+        )
+        data = ExtensionData[inv_data]
+        @test_logs min_level = Logging.Warn strat_per_dem_snk_model(;
+            cap,
+            per_min,
+            data,
+            modeltype = inv_modeltype,
+        )
 
         # Test that the period duration can be indexed by a demand period
         @test_throws AssertionError strat_per_dem_snk_model(; per_dur = OperationalProfile([4]))
@@ -247,7 +281,7 @@ end
         @test_logs (:warn, warn_min_sum) strat_per_dem_snk_model(; per_min, per_max)
         per_max = PartitionProfile([0.3, 0.3, 0.3])
         @test_logs (:warn, warn_max_sum) strat_per_dem_snk_model(; per_max)
-        per_min = PartitionProfile([0.2, 0.7, 0.1])
+        per_min = PartitionProfile([0.55, 0.3, 0.1])
         @test_logs (:warn, warn_min_above_max) strat_per_dem_snk_model(; per_min)
 
         # Test that the sums of the period limits are weighted with the probability of the
@@ -461,14 +495,6 @@ end
 
 # Test that the constraints of the period demand sinks are correctly implemented
 @testset "Constraint implementation" begin
-    # Declare the model type of the investment cases of both sinks
-    inv_modeltype = InvestmentModel(
-        Dict(co2 => FixedProfile(10)),
-        Dict(co2 => FixedProfile(0)),
-        co2,
-        0.0,
-    )
-
     @testset "PeriodDemandSink" begin
         function per_dem_snk_standard_test(m, case)
             # Extract the individual elements
@@ -827,10 +853,11 @@ end
 
         @testset "Period deficit" begin
             # Create and optimize the model with a minimum fraction of the first demand
-            # period that exceeds its capacity
+            # period that exceeds its capacity, for which a warning is logged in the checks
             per_min = PartitionProfile([0.9, 0.1, 0])
             per_max = PartitionProfile([0.9, 0.6, 0.4])
-            m, case, modeltype = strat_per_dem_snk_optimize(; per_min, per_max)
+            m, case, modeltype =
+                @test_logs (:warn, warn_min_cap) strat_per_dem_snk_optimize(; per_min, per_max)
             n = get_nodes(case)[2]
             𝒯 = get_time_struct(case)
             𝒯ᴵⁿᵛ = strategic_periods(𝒯)
@@ -945,12 +972,17 @@ end
                 OperationalProfile([6, 6, 6, 6, 6, 6, 6, 6]),
                 OperationalProfile([6, 6, 0, 0, 6, 6, 0, 0]),
             ])
-            for (𝒯, kwargs, exp_val) ∈ [
-                (TwoLevel(1, 1, oscs; op_per_strat = 16.0), (; price), exp_val_oscs),
-                (TwoLevel(1, 1, reps; op_per_strat = 16.0), NamedTuple(), exp_val_reps),
+            for (𝒯, kwargs, exp_val, warn_min) ∈ [
+                (TwoLevel(1, 1, oscs; op_per_strat = 16.0), (; price), exp_val_oscs, false),
+                (TwoLevel(1, 1, reps; op_per_strat = 16.0), NamedTuple(), exp_val_reps, true),
             ]
-                m, case, modeltype =
+                optimize = () ->
                     strat_per_dem_snk_optimize(; 𝒯, kwargs..., strat_demand, per_min, per_max)
+                if warn_min
+                    m, case, modeltype = @test_logs (:warn, warn_min_cap) optimize()
+                else
+                    m, case, modeltype = @test_logs min_level = Logging.Warn optimize()
+                end
                 n = get_nodes(case)[2]
 
                 # Test the dispatch of the sink. A demand period is bounded by its fraction
@@ -965,7 +997,8 @@ end
                 #      and 12-24 in the second (1.5), with minima that sum to the strategic
                 #      demand of 60. The first uses its full capacity and has a deficit of
                 #      12 in its second demand period, the second serves the remainder of 24
-                #      in its cheapest periods
+                #      in its cheapest periods. The check warns of this deficit as the minimum
+                #      of 36 exceeds the capacity of 6 * 4 = 24 within the demand period
                 # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
                 @test all(
                     isapprox(value(m[:cap_use][n, t]), exp_val[t]; atol = TEST_ATOL)
@@ -975,10 +1008,10 @@ end
 
         @testset "Investments" begin
             # Create and optimize the model with investments in the capacity of the sink
-            # and a strategic demand above the scaled capacity, for which the check warns as
-            # it ignores investments. One unit of capacity avoids a strategic deficit of
-            # 12 h * 2 = 24 (penalty 2400 per strategic period) at a capex of 400, while
-            # shifting energy from the expensive period 8 saves less than the capex
+            # and a strategic demand above the scaled capacity, for which the check does not
+            # warn as the capacity can be increased. One unit of capacity avoids a strategic
+            # deficit of 12 h * 2 = 24 (penalty 2400 per strategic period) at a capex of
+            # 400, while shifting energy from the expensive period 8 saves less than the capex
             inv_data = SingleInvData(
                 FixedProfile(400),
                 FixedProfile(20),
@@ -986,7 +1019,7 @@ end
             )
             data = ExtensionData[inv_data]
             strat_demand = FixedProfile(150)
-            m, case, modeltype = @test_logs (:warn, warn_capacity) strat_per_dem_snk_optimize(;
+            m, case, modeltype = strat_per_dem_snk_optimize(;
                 strat_demand,
                 data,
                 modeltype = inv_modeltype,

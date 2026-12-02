@@ -96,14 +96,17 @@ This method checks that a [`StratPeriodDemandSink`](@ref) node is valid.
   non-negative to avoid an infeasible model.
 - The strategic demand must be non-negative and indexable by a strategic period.
 - The maximum capacity per operational period must be sufficient to satisfy the strategic
-  demand. A warning is printed if this is not the case.
+  demand. A warning is printed if this is not the case and the field `data` contains no
+  investment data, as the capacity can then be increased.
 - The field `period_duration` is required to be indexable by a `PeriodPartition` and the
   individual periods must all satisfy the specified duration(s).
 - The field `period_min` is required to be in the range [0, 1], indexable by a
   `PeriodPartition`. The sum over all demand periods of a strategic period, *i.e.*, of all
   representative periods, weighted with the probability of the operational scenarios,
   should be smaller than or equal to 1 (only a warning is thrown, as the model is still
-  solvable).
+  solvable). A warning is also thrown if the minimum energy of a demand period, *i.e.*, the
+  fraction of the strategic demand, exceeds the energy that the capacity can deliver within
+  the demand period and the field `data` contains no investment data.
 - The field `period_max` is required to be in the range [0, 1] and indexable by a
   `PeriodPartition`. The sum over all demand periods of a strategic period, *i.e.*, of all
   representative periods, weighted with the probability of the operational scenarios,
@@ -160,13 +163,17 @@ function EMB.check_node(
 
     message = "are not allowed for the field `:strat_demand`."
     bool = EMB.check_strategic_profile(strategic_demand(n), message)
+    bool_demand = bool
+    # The capacity can be increased through investments
+    bool_inv = any(isa(data, EMB.InvestmentData) for data ∈ node_data(n))
     if bool
         bool_strat = all(strategic_demand(n, t_inv) ≥ 0 for t_inv ∈ 𝒯ᴵⁿᵛ)
         @assert_or_log(bool_strat, "The strategic demand must be non-negative." )
         bool_strat *= any(
-                sum(capacity(n, t) * scale_op_sp(t_inv, t) for t ∈ t_inv) ≤
+                sum(capacity(n, t) * scale_op_sp(t_inv, t) for t ∈ t_inv) <
                     strategic_demand(n, t_inv)
             for t_inv ∈ 𝒯ᴵⁿᵛ) * all(capacity(n, t) ≥ 0 for t ∈ 𝒯)
+        bool_strat *= !bool_inv
         if bool_strat
             @warn(
                 "The scaled summation of the capacity in each operational period is " *
@@ -210,6 +217,23 @@ function EMB.check_node(
                 "guaranteed.",
                 maxlog=1
             )
+        end
+        # The minimum bound is that of `constraints_capacity`, which the capacity can only
+        # satisfy within the demand period if it is not increased through investments
+        if bool_min && bool_demand && bool_cap && !bool_inv
+            bool_cap_min = any(
+                period_demand_min(n, t_pd) * strategic_demand(n, t_inv) /
+                    (multiple(first(t_pd)) / duration_strat(t_inv)) >
+                        sum(capacity(n, t) * duration(t) for t ∈ t_pd)
+            for t_inv ∈ 𝒯ᴵⁿᵛ for t_pd ∈ periods(n, t_inv))
+            if bool_cap_min
+                @warn(
+                    "The minimum demand of at least one demand period is larger than the " *
+                    "capacity within the demand period. As a consequence, a deficit for " *
+                    "`demand_sink_deficit` is guaranteed.",
+                    maxlog=1
+                )
+            end
         end
     end
 

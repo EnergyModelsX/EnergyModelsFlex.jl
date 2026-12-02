@@ -2,6 +2,10 @@
 
 ## Unversioned
 
+### Minor updates
+
+* Clean-up of the package.
+
 ### Documentation
 
 * Corrected typos and stale descriptions in all docstrings and comments.

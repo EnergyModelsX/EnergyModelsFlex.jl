@@ -81,12 +81,12 @@ function mul_in_strat_model(; kwargs...)
 end
 
 # Test that the fields of the `AbstractMultipleInputSinkStrat` nodes are correctly checked
-# - EMB.check_node_default(n::Sink, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
+# - EMB.check_node(n::AbstractMultipleInputSinkStrat, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
 @testset "Check functions" begin
     # Set the global to true to suppress the error message
     EMB.TEST_ENV = true
 
-    # Create the investment data and model for testing the acceptance of investment data
+    # Create the investment data and model for testing the rejection of investment data
     inv_data = SingleInvData(
         FixedProfile(10),
         FixedProfile(20),
@@ -104,17 +104,12 @@ end
         @test_throws AssertionError mul_in_strat_model(; snk_type, cap = FixedProfile(-8))
     end
 
-    # FIXME: A conversion factor of 0 passes the default checks, as these only require
-    #        non-negative values, and the model creation fails in JuMP when
-    #        `constraints_flow_in` divides by the conversion factor. Replace by
-    #        `@test_throws AssertionError` once the check is implemented
-    @test_throws ErrorException mul_in_strat_model(; input = Dict(ng => 1, h2 => 0))
+    # Test that the conversion factors of the dictionary `input` are positive
+    @test_throws AssertionError mul_in_strat_model(; input = Dict(ng => 1, h2 => 0))
 
-    # FIXME: Investment data is not checked although the documentation excludes it, so
-    #        the model is created. Replace by `@test_throws AssertionError` once the
-    #        check is implemented
+    # Test that investment data is rejected
     data = ExtensionData[inv_data]
-    @test isa(mul_in_strat_model(; data, modeltype = inv_modeltype)[1], Model)
+    @test_throws AssertionError mul_in_strat_model(; data, modeltype = inv_modeltype)
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

@@ -322,3 +322,72 @@ function EMB.check_node(n::LoadShiftingNode, 𝒯, ::EnergyModel, check_timeprof
         "The values of load_shifts_per_period must be non-negative."
     )
 end
+
+"""
+    EMB.check_node(n::AbstractMultipleInputSink, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
+
+This method checks that an [`AbstractMultipleInputSink`](@ref) node is valid.
+
+It reuses the standard checks of a `Sink` node through calling the function
+[`EMB.check_node_default`](@extref EnergyModelsBase.check_node_default), but adds
+an additional check on the values of the dictionary `input`.
+
+## Checks
+- The field `cap` is required to be non-negative.
+- The values of the dictionary `input` are required to be positive.
+- The dictionary `penalty` is required to have the keys `:deficit` and `:surplus`.
+- The sum of the values `:deficit` and `:surplus` of the dictionary `penalty` has to be
+  non-negative to avoid an infeasible model.
+"""
+function EMB.check_node(
+    n::AbstractMultipleInputSink,
+    𝒯,
+    modeltype::EnergyModel,
+    check_timeprofiles::Bool,
+)
+    EMB.check_node_default(n, 𝒯, modeltype, check_timeprofiles)
+
+    @assert_or_log(
+        all(inputs(n, p) > 0 for p ∈ inputs(n)),
+        "The values for the Dictionary `input` must be positive (as they appear in a " *
+        "denominator)."
+    )
+end
+
+"""
+    EMB.check_node(n::AbstractMultipleInputSinkStrat, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
+
+This method checks that an [`AbstractMultipleInputSinkStrat`](@ref) node is valid.
+
+It reuses the standard checks of a `Sink` node through calling the function
+[`EMB.check_node_default`](@extref EnergyModelsBase.check_node_default), but adds
+additional checks on the values of the dictionary `input` and on the field `data`.
+
+## Checks
+- The field `cap` is required to be non-negative.
+- The values of the dictionary `input` are required to be positive.
+- The dictionary `penalty` is required to have the keys `:deficit` and `:surplus`.
+- The sum of the values `:deficit` and `:surplus` of the dictionary `penalty` has to be
+  non-negative to avoid an infeasible model.
+- The field `data` is required to contain no investment data, as investments would lead
+  to bilinear constraints.
+"""
+function EMB.check_node(
+    n::AbstractMultipleInputSinkStrat,
+    𝒯,
+    modeltype::EnergyModel,
+    check_timeprofiles::Bool,
+)
+    EMB.check_node_default(n, 𝒯, modeltype, check_timeprofiles)
+
+    @assert_or_log(
+        all(inputs(n, p) > 0 for p ∈ inputs(n)),
+        "The values for the Dictionary `input` must be positive (as they appear in a " *
+        "denominator)."
+    )
+    @assert_or_log(
+        !any(isa(data, EMB.InvestmentData) for data ∈ node_data(n)),
+        "The node does not allow for investments, so the field `data` must not contain " *
+        "investment data."
+    )
+end

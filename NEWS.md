@@ -16,7 +16,7 @@
 
 ### Bug fixes
 
-* New `check_node` methods for `ActivationCostNode`.
+* New `check_node` methods for `ActivationCostNode`, `MultipleInputSink`, `BinaryMultipleInputSinkStrat`, and `ContinuousMultipleInputSinkStrat`.
 * Added or adjusted checks in the existing methods of `MinUpDownTimeNode`, `PeriodDemandSink`, `StratPeriodDemandSink`, `CapacityCostLink`, `LimitedFlexibleInput`, `Combustion`, `FlexibleOutput`, and `StorageEfficiency`.
 
 ### Documentation

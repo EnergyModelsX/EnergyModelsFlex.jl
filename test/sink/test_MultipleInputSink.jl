@@ -72,7 +72,7 @@ function mul_in_snk_model(; kwargs...)
 end
 
 # Test that the fields of a `MultipleInputSink` are correctly checked
-# - EMB.check_node_default(n::Sink, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
+# - EMB.check_node(n::AbstractMultipleInputSink, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
 @testset "Check functions" begin
     # Set the global to true to suppress the error message
     EMB.TEST_ENV = true
@@ -80,11 +80,8 @@ end
     # Test that the default checks are called through a negative capacity
     @test_throws AssertionError mul_in_snk_model(; cap = FixedProfile(-8))
 
-    # FIXME: A conversion factor of 0 passes the default checks, as these only require
-    #        non-negative values, and the model creation fails in JuMP when
-    #        `constraints_flow_in` divides by the conversion factor. Replace by
-    #        `@test_throws AssertionError` once the check is implemented
-    @test_throws ErrorException mul_in_snk_model(; input = Dict(ng => 1, h2 => 0))
+    # Test that the conversion factors of the dictionary `input` are positive
+    @test_throws AssertionError mul_in_snk_model(; input = Dict(ng => 1, h2 => 0))
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

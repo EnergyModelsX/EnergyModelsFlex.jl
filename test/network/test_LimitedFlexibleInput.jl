@@ -99,10 +99,8 @@ end
     @test_throws AssertionError lim_flex_in_model(; limit = Dict(ng => 1.0, h2 => 1.3))
     @test_throws AssertionError lim_flex_in_model(; limit = Dict(ng => 1.0, h2 => -0.3))
 
-    # FIXME: The keys of `limit` are not checked, so the model creation fails with a
-    #        `KeyError` in `constraints_flow_in` instead of an `AssertionError` in the
-    #        checks. Replace `KeyError` by `AssertionError` once the check is implemented
-    @test_throws KeyError lim_flex_in_model(; limit = Dict(ng => 1.0, gas_lhv => 0.5))
+    # Test that the keys of `limit` are included in the dictionary `input`
+    @test_throws AssertionError lim_flex_in_model(; limit = Dict(ng => 1.0, gas_lhv => 0.5))
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

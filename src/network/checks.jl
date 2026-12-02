@@ -77,6 +77,7 @@ This method checks that a `LimitedFlexibleInput` node is valid.
    `check_fixed_opex(n, 𝒯ᴵⁿᵛ, check_timeprofiles)`.
  - The values of the dictionary `limit` are required to be non-negative.
  - The values of the dictionary `limit` are required to not be larger than 1.
+ - The keys of the dictionary `limit` are required to be included in the dictionary `input`.
 """
 function EMB.check_node(
     n::LimitedFlexibleInput,
@@ -103,6 +104,7 @@ This method checks that a `Combustion` node is valid.
    `check_fixed_opex(n, 𝒯ᴵⁿᵛ, check_timeprofiles)`.
  - The values of the dictionary `limit` are required to be non-negative.
  - The values of the dictionary `limit` are required to not be larger than 1.
+ - The keys of the dictionary `limit` are required to be included in the dictionary `input`.
  - The resource in the `heat_res` field must be in the dictionary `output`.
 """
 function EMB.check_node(n::Combustion, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
@@ -148,6 +150,10 @@ end
 This function checks that the limits of a `LimitedFlexibleInput` or `Combustion` node are valid.
 """
 function check_limits_default(n::Union{LimitedFlexibleInput,Combustion})
+    @assert_or_log(
+        all(p ∈ inputs(n) for p ∈ limits(n)),
+        "The keys of the Dictionary `limit` must be included in the Dictionary `input`."
+    )
     @assert_or_log(
         all(limits(n, p) ≤ 1 for p ∈ limits(n)),
         "The values for the Dictionary `limit` must not be larger than 1."

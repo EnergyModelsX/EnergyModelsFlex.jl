@@ -16,7 +16,7 @@
 
 ### Bug fixes
 
-* Added or adjusted checks in the existing methods of `MinUpDownTimeNode`, `PeriodDemandSink`, `StratPeriodDemandSink`, and `CapacityCostLink`.
+* Added or adjusted checks in the existing methods of `MinUpDownTimeNode`, `PeriodDemandSink`, `StratPeriodDemandSink`, `CapacityCostLink`, `LimitedFlexibleInput`, and `Combustion`.
 
 ### Documentation
 

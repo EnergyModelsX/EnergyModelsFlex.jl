@@ -119,10 +119,8 @@ end
     @test_throws AssertionError combustion_model(; limit = Dict(ng => 1.0, h2 => 1.3))
     @test_throws AssertionError combustion_model(; limit = Dict(ng => 1.0, h2 => -0.3))
 
-    # FIXME: The keys of `limit` are not checked, so the model creation fails with a
-    #        `KeyError` in `constraints_flow_in` instead of an `AssertionError` in the
-    #        checks. Replace `KeyError` by `AssertionError` once the check is implemented
-    @test_throws KeyError combustion_model(; limit = Dict(ng => 1.0, power => 0.5))
+    # Test that the keys of `limit` are included in the dictionary `input`
+    @test_throws AssertionError combustion_model(; limit = Dict(ng => 1.0, power => 0.5))
 
     # Test that the residual heat resource is included in the dictionary `output`
     @test_throws AssertionError combustion_model(; output = Dict(power => 0.95))

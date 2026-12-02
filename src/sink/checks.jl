@@ -278,36 +278,56 @@ function EMB.check_node(
 end
 
 """
-    EMB.check_node(n::LoadShiftingNode, 𝒯, ::EnergyModel, check_timeprofiles::Bool)
+    EMB.check_node(n::LoadShiftingNode, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
 
 This method checks that the `LoadShiftingNode` node is valid.
+
+It reuses the standard checks of a `Sink` node through calling the function
+[`EMB.check_node_default`](@extref EnergyModelsBase.check_node_default), but adds
+additional checks on the values of the dictionary `input` and the load shift fields.
 
 ## Checks
  - The field `cap` is required to be non-negative.
  - The values of the dictionary `input` are required to be positive.
- - The values of load_shift_times are required to be not larger than the length of 𝒯.
+ - The dictionary `penalty` is required to have the keys `:deficit` and `:surplus`.
+ - The sum of the values `:deficit` and `:surplus` of the dictionary `penalty` has to be
+   non-negative to avoid an infeasible model.
+ - The values of load_shift_times are required to be at least 1.
+ - Every batch, which starts at a value of load_shift_times and lasts for
+   load_shift_duration time periods, is required to lie within the length of 𝒯.
+ - The batches of the values of load_shift_times are required not to overlap.
  - The values of load_shift_magnitude are required to be non-negative.
  - The values of load_shift_duration are required to be positive.
  - The values of load_shifts_per_period are required to be non-negative.
+ - The values of load_shift_times_per_period are required to be positive.
 """
-function EMB.check_node(n::LoadShiftingNode, 𝒯, ::EnergyModel, check_timeprofiles::Bool)
+function EMB.check_node(
+    n::LoadShiftingNode,
+    𝒯,
+    modeltype::EnergyModel,
+    check_timeprofiles::Bool,
+)
+    EMB.check_node_default(n, 𝒯, modeltype, check_timeprofiles)
+
     𝒯ᴵⁿᵛ = strategic_periods(𝒯)
 
-    # TODO: Add a check that all values of `load_shift_times` are positive and that
-    # `load_shift_times .+ load_shift_duration - 1` does not exceed `length(𝒯)`, as the
-    # constraints index `collect(𝒯)` directly.
-
-    @assert_or_log(
-        all(EMB.capacity(n, t) ≥ 0 for t ∈ 𝒯),
-        "The capacity must be non-negative."
-    )
     @assert_or_log(
         all(inputs(n, p) > 0 for p ∈ inputs(n)),
         "The values for the Dictionary `input` must be positive."
     )
+    # The constraints index `collect(𝒯)` directly, with the batch of a load shift time `t`
+    # covering the indices `t:(t + load_shift_duration - 1)`
     @assert_or_log(
-        all(n.load_shift_times .≤ length(𝒯)),
-        "The values of load_shift_times must be less than the length of 𝒯."
+        all(n.load_shift_times .≥ 1),
+        "The values of load_shift_times must be at least 1."
+    )
+    @assert_or_log(
+        all(n.load_shift_times .+ (n.load_shift_duration - 1) .≤ length(𝒯)),
+        "The batches of the values of load_shift_times must lie within the length of 𝒯."
+    )
+    @assert_or_log(
+        all(diff(sort(n.load_shift_times)) .≥ n.load_shift_duration),
+        "The batches of the values of load_shift_times must not overlap."
     )
     @assert_or_log(
         all(n.load_shift_magnitude ≥ 0),
@@ -320,6 +340,10 @@ function EMB.check_node(n::LoadShiftingNode, 𝒯, ::EnergyModel, check_timeprof
     @assert_or_log(
         all(n.load_shifts_per_period ≥ 0),
         "The values of load_shifts_per_period must be non-negative."
+    )
+    @assert_or_log(
+        n.load_shift_times_per_period > 0,
+        "The values of load_shift_times_per_period must be positive."
     )
 end
 

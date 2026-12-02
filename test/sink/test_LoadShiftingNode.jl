@@ -96,27 +96,20 @@ end
     # Test that a negative number of load shifts per period is caught
     @test_throws AssertionError load_shift_model(; load_shifts_per_period = -1)
 
-    # FIXME: A load shift time of 0 is not caught by the checks, so the variable creation
-    #        fails. Replace by `@test_throws AssertionError` once a check is implemented
-    @test_throws ErrorException load_shift_model(; load_shift_times = [0, 4, 7, 10, 13, 16])
+    # Test that a load shift time below 1 is caught
+    @test_throws AssertionError load_shift_model(; load_shift_times = [0, 4, 7, 10, 13, 16])
 
-    # FIXME: A batch extending beyond the time structure is not caught by the checks, as
-    #        only the load shift times are compared to the length of the time structure;
-    #        Replace by `@test_throws AssertionError` once a check is implemented
-    @test_throws BoundsError load_shift_model(; load_shift_times = [1, 4, 7, 10, 13, 17])
+    # Test that a batch extending beyond the time structure is caught
+    @test_throws AssertionError load_shift_model(; load_shift_times = [1, 4, 7, 10, 13, 17])
 
-    # FIXME: A non-positive number of load shift times per period is not caught by the
-    #        checks. Replace by `@test_throws AssertionError` once a check is implemented
-    @test_throws ArgumentError load_shift_model(; load_shift_times_per_period = 0)
+    # Test that a non-positive number of load shift times per period is caught
+    @test_throws AssertionError load_shift_model(; load_shift_times_per_period = 0)
 
-    # FIXME: Overlapping batches are not caught by the checks, so the model is created;
-    #        Replace by `@test_throws AssertionError` once a check is implemented
-    @test isa(load_shift_model(; load_shift_times = [1, 2, 3, 10, 13, 16])[1], Model)
+    # Test that overlapping batches are caught
+    @test_throws AssertionError load_shift_model(; load_shift_times = [1, 2, 3, 10, 13, 16])
 
-    # FIXME: The default checks of a `Sink` are not called, so a missing penalty key is
-    #        not caught. Replace by `@test_throws AssertionError` once the default checks
-    #        are called
-    @test_throws KeyError load_shift_model(; penalty = Dict(:surplus => FixedProfile(100)))
+    # Test that the default checks of a `Sink` are called through a missing penalty key
+    @test_throws AssertionError load_shift_model(; penalty = Dict(:surplus => FixedProfile(100)))
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

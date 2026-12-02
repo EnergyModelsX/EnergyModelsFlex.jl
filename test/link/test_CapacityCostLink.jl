@@ -2,8 +2,7 @@
 power = ResourceCarrier("Power", 0.0)
 co2 = ResourceEmit("CO₂", 0.0)
 
-# Declare the investment model used in the check of the investment data and in the case
-# "Investments"
+# Declare the investment model used in the case "Investments"
 inv_modeltype = InvestmentModel(
     Dict(co2 => FixedProfile(10)),
     Dict(co2 => FixedProfile(0)),
@@ -115,32 +114,20 @@ end
     # operational period) + 10 h = 24 h)
     @test_throws AssertionError ccl_model(; cap_per_dur = [12, 0, 10])
 
-    # FIXME: The field `data` is not forwarded through `EMB.link_data`, so the investment
-    #        data is ignored and the check of `EnergyModelsInvestments` that the capacity
-    #        cannot be an `OperationalProfile` never runs. Replace by
-    #        `@test_throws AssertionError` once `link_data` is implemented
-    inv_data = SingleInvData(
-        FixedProfile(100),
-        FixedProfile(10),
-        ContinuousInvestment(FixedProfile(0), FixedProfile(10)),
-    )
-    data = ExtensionData[inv_data]
-    cap = OperationalProfile(fill(10, 8))
-    @test isa(ccl_model(; cap, data, modeltype = inv_modeltype)[1], Model)
-
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false
 end
 
 # Test that the utility functions of a `CapacityCostLink` return the correct values
 @testset "Utility functions" begin
-    # Create the case with the default capacity price, bound to compare the profile, and
-    # extract the link and time structure
+    # Create the case with the default capacity price and `EmptyData` as data, bound to
+    # compare them, and extract the link and time structure
     capacity_price = StrategicProfile([
         OperationalProfile([30, 30, 60, 60, 40, 40, 100, 100]),
         FixedProfile(10),
     ])
-    case, = ccl_case(; capacity_price)
+    data = ExtensionData[EmptyData()]
+    case, = ccl_case(; capacity_price, data)
     cc_link = get_links(case)[2]
     𝒯 = get_time_struct(case)
     𝒯ᵖᵈ = EMF.periods(cc_link, 𝒯)
@@ -155,9 +142,9 @@ end
     @testset "Extraction functions" begin
         # Functions of EnergyModelsBase
         @test formulation(cc_link) == Linear()
-        @test EMB.link_data(cc_link) == ExtensionData[]
 
         # New methods for functions of EnergyModelsBase
+        @test EMB.link_data(cc_link) == data
         @test capacity(cc_link) == FixedProfile(10)
         @test all(capacity(cc_link, t) == 10 for t ∈ 𝒯)
         @test inputs(cc_link) == [power]
@@ -267,13 +254,6 @@ end
                 repeat([8, 16], 2) &&
             all(getproperty(l, field) == getproperty(l_ref, field) for field ∈ fnames)
     end
-
-    # FIXME: The field `data` is stored but not forwarded through `EMB.link_data`, which
-    #        falls back to the default of `EMB` and returns an empty vector. Replace by
-    #        `@test EMB.link_data(l_data) == data` once `link_data` is implemented
-    data = ExtensionData[EmptyData()]
-    l_data = CapacityCostLink(args..., 12, power, data)
-    @test EMB.link_data(l_data) == ExtensionData[]
 end
 
 # Test that the constraints of a `CapacityCostLink` are correctly implemented
@@ -485,14 +465,8 @@ end
     end
 
     @testset "Investments" begin
-        # FIXME: The field `data` is not forwarded through `EMB.link_data`, so the
-        #        investment data is ignored and the link remains at its capacity of 0,
-        #        while the expensive source covers the complete demand. Once `link_data` is
-        #        implemented, the model invests in a capacity of 1 in sp1 (`link_cap_add`
-        #        of `StrategicProfile([1, 0])` and `link_cap_capex` of
-        #        `StrategicProfile([100, 0])`), `link_cap_inst` becomes 1 and is no longer
-        #        fixed, and the variable OPEX of the expensive source becomes
-        #        `StrategicProfile([46, 34] * opex_exp)`
+        # Create and optimize the model with a link without installed capacity and the
+        # option to invest, using price periods of 12 h
         inv_data = SingleInvData(
             FixedProfile(100),
             FixedProfile(10),
@@ -504,17 +478,53 @@ end
         src_exp = get_nodes(case)[2]
         cc_link = get_links(case)[2]
         𝒯 = get_time_struct(case)
+        𝒯ᵖᵈ = EMF.periods(cc_link, 𝒯)
         𝒯ᴵⁿᵛ = strategic_periods(𝒯)
 
-        # Test that the investment data is ignored and the capacity is fixed to 0
+        # Test the investment in the link capacity. The investment of 1 in sp1 saves more
+        # than its capex of 100, while it does not pay off in sp2
         # - EMB.create_link(m, l::CapacityCostLink, 𝒯::TimeStructure, 𝒫, modeltype::EnergyModel)
-        @test all(is_fixed(m[:link_cap_inst][cc_link, t]) for t ∈ 𝒯)
-        @test all(value(m[:link_cap_inst][cc_link, t]) == 0 for t ∈ 𝒯)
-
-        # Test that the expensive source covers the complete demand in all strategic periods
-        # - EMB.create_link(m, l::CapacityCostLink, 𝒯::TimeStructure, 𝒫, modeltype::EnergyModel)
+        exp_add = StrategicProfile([1, 0])
         @test all(
-            value(m[:opex_var][src_exp, t_inv]) ≈ (10 * 2 + 9 * 2 + 1 * 20) * opex_exp
+            isapprox(value(m[:link_cap_add][cc_link, t_inv]), exp_add[t_inv]; atol = TEST_ATOL)
         for t_inv ∈ 𝒯ᴵⁿᵛ)
+        @test all(isapprox(value(m[:link_cap_inst][cc_link, t]), 1; atol = TEST_ATOL) for t ∈ 𝒯)
+        exp_capex = StrategicProfile([100, 0])
+        @test all(
+            isapprox(
+                value(m[:link_cap_capex][cc_link, t_inv]),
+                exp_capex[t_inv];
+                atol = TEST_ATOL,
+            )
+        for t_inv ∈ 𝒯ᴵⁿᵛ)
+
+        # Test the maximum capacity usage in each price period
+        # Sp1: Demand up to 1, the installed capacity
+        # Sp2: Demand up to 1, the installed capacity
+        # - EMB.create_link(m, l::CapacityCostLink, 𝒯::TimeStructure, 𝒫, modeltype::EnergyModel)
+        exp_val = StrategicProfile([PartitionProfile([1, 0]), PartitionProfile([1, 1])])
+        @test all(
+            isapprox(
+                value(m[:ccl_cap_use_max][cc_link, t_pd]),
+                exp_val[t_pd];
+                atol = TEST_ATOL,
+            )
+        for t_pd ∈ 𝒯ᵖᵈ)
+
+        # Test the variable OPEX of the expensive source, which covers the demand exceeding
+        # the link capacity
+        # - EMB.create_link(m, l::CapacityCostLink, 𝒯::TimeStructure, 𝒫, modeltype::EnergyModel)
+        exp_val = StrategicProfile([46, 34] * opex_exp)
+        @test all(
+            isapprox(value(m[:opex_var][src_exp, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+        for t_inv ∈ 𝒯ᴵⁿᵛ)
+
+        # Test the objective, the negated sum of the capex of 100 in sp1 and the variable
+        # OPEX of both sources and the link per strategic period (durations 1 and 2). The
+        # link charges 50 in sp1 (usage 1 in the first price period at the average price
+        # of 50) and 20 in sp2 (usage 1 in both price periods at the price of 10)
+        # - EMB.create_link(m, l::CapacityCostLink, 𝒯::TimeStructure, 𝒫, modeltype::EnergyModel)
+        exp_obj = -(100 + (24 + 368 + 50) * 1 + (48 + 272 + 20) * 2)
+        @test objective_value(m) ≈ exp_obj atol = TEST_ATOL
     end
 end

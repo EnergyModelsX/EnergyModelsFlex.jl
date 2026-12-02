@@ -44,8 +44,8 @@ The fields of a [`LoadShiftingNode`](@ref) are:
 !!! warning
     This node is designed for **uniform timestep durations**. Irregular durations may cause misalignment of shifted loads.
 
-!!! warning "No investments"
-    Investments are not implemented for this node.
+!!! warning "Investments"
+    The node supports investments, but not several strategic periods with `load_shift_times` that are not aligned with them.
 
 ## [Mathematical description](@id nodes-loadshiftingnode-math)
 

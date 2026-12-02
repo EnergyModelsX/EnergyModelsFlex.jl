@@ -7,6 +7,7 @@
 * Restructured the test set with one file per element or abstract supertype.
 * Each file has the testsets *Check functions*, *Utility functions*, *Constructor methods*, and *Constraint implementation* with a case builder and expected values derived by hand.
 * Added `element_optimize` to the shared helper file `test/utils.jl`.
+* Added a test that runs the examples in a separate process.
 * Bugs and missing checks found by the new tests are tested in their current behavior and marked with `FIXME`.
 
 ### Minor updates

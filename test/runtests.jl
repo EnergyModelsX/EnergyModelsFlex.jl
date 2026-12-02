@@ -78,4 +78,8 @@ include("utils.jl")
             run_node_test("storage", node_type)
         end
     end
+
+    @testset "Flex | Examples" begin
+        include("test_examples.jl")
+    end
 end

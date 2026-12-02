@@ -22,9 +22,14 @@ function EMB.check_node(
     modeltype::EnergyModel,
     check_timeprofiles::Bool,
 )
-    𝒯ᵖᵈ = periods(n, 𝒯)
     per_dur = period_duration(n)
     bool = true
+
+    # The demand periods can only be calculated if the profile is indexable by a
+    # `PeriodPartition`
+    message = "are not allowed for the field `:period_duration`."
+    bool_dur = EMB.check_partition_profile(per_dur, message)
+    𝒯ᵖᵈ = bool_dur ? periods(n, 𝒯) : nothing
 
     @assert_or_log(
         all(capacity(n, t) ≥ 0 for t ∈ 𝒯),
@@ -51,16 +56,14 @@ function EMB.check_node(
         bool = false
     end
 
-    if bool
+    if bool && bool_dur
         @assert_or_log(
             all(surplus_penalty(n, t_pd) + deficit_penalty(n, t_pd) ≥ 0 for t_pd ∈ 𝒯ᵖᵈ),
             "An inconsistent combination of `:surplus` and `:deficit` leads to an infeasible model."
         )
     end
 
-    message = "are not allowed for the field `:period_duration`."
-    bool = EMB.check_partition_profile(period_duration(n), message)
-    if bool
+    if bool_dur
         @assert_or_log(
             all(sum(duration(t) for t ∈ t_pd) ≥ per_dur[t_pd] for t_pd ∈ 𝒯ᵖᵈ),
             "The duration of the last period on the `SimpleTimes` level is shorter than " *
@@ -71,7 +74,7 @@ function EMB.check_node(
 
     message = "are not allowed for the field `:period_demand`."
     bool = EMB.check_partition_profile(period_demand(n), message)
-    if bool
+    if bool && bool_dur
         @assert_or_log(
             all(period_demand(n, t_pd) ≥ 0 for t_pd ∈ 𝒯ᵖᵈ),
             "The period demand must be non-negative."
@@ -94,7 +97,8 @@ This method checks that a [`StratPeriodDemandSink`](@ref) node is valid.
 - The strategic demand must be non-negative and indexable by a strategic period.
 - The maximum capacity per operational period must be sufficient to satisfy the strategic
   demand. A warning is printed if this is not the case.
-- The individual periods must all satisfy the specified duration(s).
+- The field `period_duration` is required to be indexable by a `PeriodPartition` and the
+  individual periods must all satisfy the specified duration(s).
 - The field `period_min` is required to be in the range [0, 1], indexable by a
   `PeriodPartition`. The sum within a strategic period should be smaller than or equal to 1
   (only a warning is thrown, as the model is still solvable).
@@ -111,9 +115,14 @@ function EMB.check_node(
     check_timeprofiles::Bool,
 )
     𝒯ᴵⁿᵛ = strategic_periods(𝒯)
-    𝒯ᵖᵈ = periods(n, 𝒯)
     per_dur = period_duration(n)
     bool = true
+
+    # The demand periods can only be calculated if the profile is indexable by a
+    # `PeriodPartition`
+    message = "are not allowed for the field `:period_duration`."
+    bool_dur = EMB.check_partition_profile(per_dur, message)
+    𝒯ᵖᵈ = bool_dur ? periods(n, 𝒯) : nothing
 
     bool_cap = all(capacity(n, t) ≥ 0 for t ∈ 𝒯)
     @assert_or_log(bool_cap, "The capacity must be non-negative.")
@@ -138,7 +147,7 @@ function EMB.check_node(
         bool = false
     end
 
-    if bool
+    if bool && bool_dur
         @assert_or_log(
             all(surplus_penalty(n, t_pd) + deficit_penalty(n, t_pd) ≥ 0 for t_pd ∈ 𝒯ᵖᵈ),
             "An inconsistent combination of `:surplus` and `:deficit` leads to an infeasible model."
@@ -164,16 +173,18 @@ function EMB.check_node(
         end
     end
 
-    @assert_or_log(
-        all(sum(duration(t) for t ∈ t_pd) ≥ per_dur[t_pd] for t_pd ∈ 𝒯ᵖᵈ),
-        "The duration of the last period on the `SimpleTimes` level is shorter than " *
-        "specified. This is caused by inconsistently specified `period_duration` and " *
-        "time structure."
-    )
+    if bool_dur
+        @assert_or_log(
+            all(sum(duration(t) for t ∈ t_pd) ≥ per_dur[t_pd] for t_pd ∈ 𝒯ᵖᵈ),
+            "The duration of the last period on the `SimpleTimes` level is shorter than " *
+            "specified. This is caused by inconsistently specified `period_duration` and " *
+            "time structure."
+        )
+    end
 
     message = "are not allowed for the field `:period_min`."
     bool = EMB.check_partition_profile(period_demand_min(n), message)
-    if bool
+    if bool && bool_dur
         bool_min = all(0 ≤ period_demand_min(n, t_pd) ≤ 1 for t_pd ∈ 𝒯ᵖᵈ)
         @assert_or_log(
             bool_min,
@@ -194,7 +205,7 @@ function EMB.check_node(
 
     message = "are not allowed for the field `:period_max`."
     bool *= EMB.check_partition_profile(period_demand_max(n), message)
-    if bool
+    if bool && bool_dur
         bool_max = all(0 ≤ period_demand_max(n, t_pd) ≤ 1 for t_pd ∈ 𝒯ᵖᵈ)
         @assert_or_log(
             bool_max,
@@ -213,7 +224,7 @@ function EMB.check_node(
         end
     end
 
-    if bool
+    if bool && bool_dur
         if any(period_demand_min(n, t_pd) > period_demand_max(n, t_pd) for t_pd ∈ 𝒯ᵖᵈ)
             @warn(
                 "The minimum demand through the field `period_min` is larger than the " *

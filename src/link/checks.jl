@@ -11,8 +11,6 @@ This method checks that the *[`CapacityCostLink`](@ref)* link is valid.
 - The individual price periods must all satisfy the specified duration(s).
 """
 function EMB.check_link(l::CapacityCostLink, 𝒯, ::EnergyModel, ::Bool)
-    𝒯ᵖᵈ = periods(l, 𝒯)
-
     @assert_or_log(
         all(capacity(l, t) ≥ 0 for t ∈ 𝒯),
         "The capacity must be non-negative."
@@ -22,9 +20,12 @@ function EMB.check_link(l::CapacityCostLink, 𝒯, ::EnergyModel, ::Bool)
         "The capacity prices must be non-negative."
     )
 
-    message = "are not allowed for the field `:period_duration`."
+    message = "are not allowed for the field `:cap_period_duration`."
     bool = EMB.check_partition_profile(period_duration(l), message)
     if bool
+        # The price periods can only be calculated if the profile is indexable by a
+        # `PeriodPartition`
+        𝒯ᵖᵈ = periods(l, 𝒯)
         @assert_or_log(
             all(sum(duration(t) for t ∈ t_pd) ≥ period_duration(l, t_pd) for t_pd ∈ 𝒯ᵖᵈ),
             "The duration of the last period on the `SimpleTimes` level is shorter than " *

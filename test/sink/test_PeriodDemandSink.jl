@@ -162,10 +162,8 @@ end
         penalty = Dict(:surplus => StrategicProfile([2, -200]), :deficit => FixedProfile(100))
         @test_throws AssertionError per_dem_snk_model(; penalty)
 
-        # FIXME: The demand periods are calculated before the profile type of the period
-        #        duration is checked, so an `OperationalProfile` fails in `TimeStruct`.
-        #        Replace by `@test_throws AssertionError` once the check is fixed
-        @test_throws ErrorException per_dem_snk_model(; per_dur = OperationalProfile([4]))
+        # Test that the period duration can be indexed by a demand period
+        @test_throws AssertionError per_dem_snk_model(; per_dur = OperationalProfile([4]))
 
         # Test that the period duration tiles the time structure
         @test_throws AssertionError per_dem_snk_model(; per_dur = 3)
@@ -212,10 +210,8 @@ end
         # Test that a warning is logged if the capacity cannot satisfy the strategic demand
         @test_logs (:warn, warn_capacity) strat_per_dem_snk_model(; cap = FixedProfile(2))
 
-        # FIXME: The demand periods are calculated without any check of the profile type of
-        #        the period duration, so an `OperationalProfile` fails in `TimeStruct`.
-        #        Replace by `@test_throws AssertionError` once a check is implemented
-        @test_throws ErrorException strat_per_dem_snk_model(; per_dur = OperationalProfile([4]))
+        # Test that the period duration can be indexed by a demand period
+        @test_throws AssertionError strat_per_dem_snk_model(; per_dur = OperationalProfile([4]))
 
         # Test that the period duration tiles the time structure
         @test_throws AssertionError strat_per_dem_snk_model(; per_dur = 3)

@@ -224,6 +224,10 @@ end
         per_min = PartitionProfile([0.2, 0.3, 1.1])
         @test_throws AssertionError strat_per_dem_snk_model(; per_min)
 
+        # Test that no warning on the minimum above the maximum demand is logged if the
+        # minimum period demand is not in the range [0, 1]
+        @test_logs min_level = Logging.Warn @test_throws AssertionError strat_per_dem_snk_model(; per_min)
+
         # Test that the maximum period demand can be indexed by a demand period and is in
         # the range [0, 1] in all demand periods
         @test_throws AssertionError strat_per_dem_snk_model(; per_max = OperationalProfile([0.5]))
@@ -231,6 +235,11 @@ end
         @test_throws AssertionError strat_per_dem_snk_model(; per_max)
         per_max = PartitionProfile([0.5, 0.6, 1.1])
         @test_throws AssertionError strat_per_dem_snk_model(; per_max)
+
+        # Test that no warning on the minimum above the maximum demand is logged if the
+        # maximum period demand is not in the range [0, 1]
+        per_max = PartitionProfile([0.5, 0.6, -0.1])
+        @test_logs min_level = Logging.Warn @test_throws AssertionError strat_per_dem_snk_model(; per_max)
 
         # Test that warnings are logged if the period limits guarantee penalties
         per_min = PartitionProfile([0.6, 0.6, 0.6])
@@ -241,16 +250,36 @@ end
         per_min = PartitionProfile([0.2, 0.7, 0.1])
         @test_logs (:warn, warn_min_above_max) strat_per_dem_snk_model(; per_min)
 
-        # FIXME: The sums of the period limits are calculated over the demand periods of
-        #        all operational scenarios of a strategic period, so limits that sum to 0.6
-        #        within each scenario are reported as exceeding 1; this is the current
-        #        behavior and planned to change
+        # Test that the sums of the period limits are weighted with the probability of the
+        # operational scenarios, which each cover the strategic period (limits that sum to
+        # 0.6 in each scenario do not exceed 1)
         ops = SimpleTimes(8, 1)
         oscs = OperationalScenarios(2, [ops, ops], [0.5, 0.5])
         𝒯 = TwoLevel(1, 1, oscs; op_per_strat = 16.0)
         strat_demand = FixedProfile(60)
         per_min = PartitionProfile([0.3, 0.3])
+        @test_logs min_level = Logging.Warn strat_per_dem_snk_model(; 𝒯, strat_demand, per_min)
+
+        # Test that the weighting distinguishes unequal probabilities of the scenarios
+        # (sums of 1.5 in the first and 0.1 in the second scenario give 0.8 and 1.36)
+        per_min = ScenarioProfile([PartitionProfile([0.75, 0.75]), PartitionProfile([0.05, 0.05])])
+        per_max = PartitionProfile([0.8, 0.8])
+        @test_logs min_level = Logging.Warn strat_per_dem_snk_model(; 𝒯, strat_demand, per_min, per_max)
+        oscs = OperationalScenarios(2, [ops, ops], [0.9, 0.1])
+        𝒯 = TwoLevel(1, 1, oscs; op_per_strat = 16.0)
+        @test_logs (:warn, warn_min_sum) strat_per_dem_snk_model(; 𝒯, strat_demand, per_min, per_max)
+
+        # Test that the sums of the period limits run over the demand periods of all
+        # representative periods of a strategic period (4 demand periods in total)
+        reps = RepresentativePeriods(2, 16, [0.5, 0.5], [ops, ops])
+        𝒯 = TwoLevel(1, 1, reps; op_per_strat = 16.0)
+        per_min = PartitionProfile([0.3, 0.3])
         @test_logs (:warn, warn_min_sum) strat_per_dem_snk_model(; 𝒯, strat_demand, per_min)
+        per_min = PartitionProfile([0.1, 0.1])
+        per_max = PartitionProfile([0.2, 0.2])
+        @test_logs (:warn, warn_max_sum) strat_per_dem_snk_model(; 𝒯, strat_demand, per_min, per_max)
+        per_max = PartitionProfile([0.3, 0.3])
+        @test_logs min_level = Logging.Warn strat_per_dem_snk_model(; 𝒯, strat_demand, per_min, per_max)
     end
 
     # Set the global to false to allow for error messages again

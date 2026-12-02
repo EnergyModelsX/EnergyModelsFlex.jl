@@ -100,13 +100,17 @@ This method checks that a [`StratPeriodDemandSink`](@ref) node is valid.
 - The field `period_duration` is required to be indexable by a `PeriodPartition` and the
   individual periods must all satisfy the specified duration(s).
 - The field `period_min` is required to be in the range [0, 1], indexable by a
-  `PeriodPartition`. The sum within a strategic period should be smaller than or equal to 1
-  (only a warning is thrown, as the model is still solvable).
+  `PeriodPartition`. The sum over all demand periods of a strategic period, *i.e.*, of all
+  representative periods, weighted with the probability of the operational scenarios,
+  should be smaller than or equal to 1 (only a warning is thrown, as the model is still
+  solvable).
 - The field `period_max` is required to be in the range [0, 1] and indexable by a
-  `PeriodPartition`. The sum within a strategic period should be larger than or equal to 1
-  (only a warning is thrown, as the model is still solvable).
+  `PeriodPartition`. The sum over all demand periods of a strategic period, *i.e.*, of all
+  representative periods, weighted with the probability of the operational scenarios,
+  should be larger than or equal to 1 (only a warning is thrown, as the model is still
+  solvable).
 - A warning is thrown if the field `period_min` is larger than the field `period_max` in any
-  demand period.
+  demand period, provided that both fields are in the range [0, 1].
 """
 function EMB.check_node(
     n::StratPeriodDemandSink,
@@ -184,16 +188,22 @@ function EMB.check_node(
 
     message = "are not allowed for the field `:period_min`."
     bool = EMB.check_partition_profile(period_demand_min(n), message)
+    bool_min = false
     if bool && bool_dur
         bool_min = all(0 ≤ period_demand_min(n, t_pd) ≤ 1 for t_pd ∈ 𝒯ᵖᵈ)
         @assert_or_log(
             bool_min,
             "The minimum demand to be satisfied in a period must be in the range [0, 1]."
         )
-        bool_min *= any(
-            sum(period_demand_min(n, t_pd) for t_pd ∈ periods(n, t_inv)) > 1
+        # The sum is calculated over the demand periods of all representative periods of a
+        # strategic period, weighted with the probability of the operational scenarios
+        bool_sum = any(
+            sum(
+                probability_scen(t_osc) *
+                    sum(period_demand_min(n, t_pd) for t_pd ∈ periods(n, t_osc))
+            for t_rp ∈ repr_periods(t_inv) for t_osc ∈ opscenarios(t_rp)) > 1
         for t_inv ∈ 𝒯ᴵⁿᵛ)
-        if bool_min
+        if bool_min && bool_sum
             @warn(
                 "The sum of the minimum period demands is in at least one strategic period " *
                 "larger than 1. As a consequence, a deficit for `demand_sink_deficit` is " *
@@ -205,16 +215,22 @@ function EMB.check_node(
 
     message = "are not allowed for the field `:period_max`."
     bool *= EMB.check_partition_profile(period_demand_max(n), message)
+    bool_max = false
     if bool && bool_dur
         bool_max = all(0 ≤ period_demand_max(n, t_pd) ≤ 1 for t_pd ∈ 𝒯ᵖᵈ)
         @assert_or_log(
             bool_max,
             "The maximum demand to be satisfied in a period must be in the range [0, 1]."
         )
-        bool_max *= any(
-            sum(period_demand_max(n, t_pd) for t_pd ∈ periods(n, t_inv)) < 1
+        # The sum is calculated over the demand periods of all representative periods of a
+        # strategic period, weighted with the probability of the operational scenarios
+        bool_sum = any(
+            sum(
+                probability_scen(t_osc) *
+                    sum(period_demand_max(n, t_pd) for t_pd ∈ periods(n, t_osc))
+            for t_rp ∈ repr_periods(t_inv) for t_osc ∈ opscenarios(t_rp)) < 1
         for t_inv ∈ 𝒯ᴵⁿᵛ)
-        if bool_max
+        if bool_max && bool_sum
             @warn(
                 "The sum of the maximum period demands is in at least one strategic period " *
                 "smaller than 1. As a consequence, a surplus for `demand_sink_surplus` is " *
@@ -224,7 +240,8 @@ function EMB.check_node(
         end
     end
 
-    if bool && bool_dur
+    # The comparison requires both fields to be in the range [0, 1]
+    if bool && bool_dur && bool_min && bool_max
         if any(period_demand_min(n, t_pd) > period_demand_max(n, t_pd) for t_pd ∈ 𝒯ᵖᵈ)
             @warn(
                 "The minimum demand through the field `period_min` is larger than the " *

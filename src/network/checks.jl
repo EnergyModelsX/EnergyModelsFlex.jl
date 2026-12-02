@@ -59,6 +59,52 @@ function EMB.check_node(
 end
 
 """
+    EMB.check_node(n::ActivationCostNode, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
+
+This method checks that an [`ActivationCostNode`](@ref) node is valid.
+
+It reuses the standard checks of a `NetworkNode` node through calling the function
+[`EMB.check_node_default`](@extref EnergyModelsBase.check_node_default), but adds
+additional checks on the fields `activation_consumption` and `data`.
+
+## Checks
+- The field `cap` is required to be non-negative.
+- The value of the field `opex_fixed` is required to be non-negative and
+  accessible through a `StrategicPeriod` as outlined in the function
+  [`EMB.check_fixed_opex()`](@extref EnergyModelsBase.check_fixed_opex).
+- The values of the dictionary `input` are required to be non-negative.
+- The values of the dictionary `output` are required to be non-negative.
+- The values of the dictionary `activation_consumption` are required to be non-negative.
+- The keys of the dictionary `activation_consumption` are required to be included in the
+  dictionary `input`.
+- The field `data` is required to contain no investment data, as the node does not allow
+  for investments.
+"""
+function EMB.check_node(
+    n::ActivationCostNode,
+    𝒯,
+    modeltype::EnergyModel,
+    check_timeprofiles::Bool,
+)
+    EMB.check_node_default(n, 𝒯, modeltype, check_timeprofiles)
+
+    @assert_or_log(
+        all(activation_consumption(n, p) ≥ 0 for p ∈ keys(activation_consumption(n))),
+        "The values for the Dictionary `activation_consumption` must be non-negative."
+    )
+    @assert_or_log(
+        all(p ∈ inputs(n) for p ∈ keys(activation_consumption(n))),
+        "The keys of the Dictionary `activation_consumption` must be included in the " *
+        "Dictionary `input`."
+    )
+    @assert_or_log(
+        !any(isa(data, EMB.InvestmentData) for data ∈ node_data(n)),
+        "The node does not allow for investments, so the field `data` must not contain " *
+        "investment data."
+    )
+end
+
+"""
     EMB.check_node(
         n::LimitedFlexibleInput,
         𝒯,

@@ -98,7 +98,8 @@ extra input when switching on, such as combustion turbines or thermal boilers.
   currently not utilized in the constraints.
 - **`activation_consumption::Dict{<:Resource,<:Real}`** are the additional input resources
   required when the unit switches on with their absolute demand.
-- **`data::Vector{<:ExtensionData}`** is the additional data (*e.g.*, for investments).
+- **`data::Vector{<:ExtensionData}`** is the additional data (*e.g.*, for emissions).
+  Investment data is not allowed.
   The field `data` is conditional through usage of a constructor.
 """
 struct ActivationCostNode <: UnitCommitmentNode

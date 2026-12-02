@@ -22,7 +22,7 @@ The standard fields are given as:
   The field `id` is only used for providing a name to the node.
 - **`cap::TimeProfile`**:\
   The installed capacity corresponds to the nominal capacity of the node.\
-  If the node should contain investments through the application of [`EnergyModelsInvestments`](https://energymodelsx.github.io/EnergyModelsInvestments.jl/), it is important to note that you can only use `FixedProfile` or `StrategicProfile` for the capacity, but not `RepresentativeProfile` or `OperationalProfile`.
+  As the node does not allow for investments, the installed capacity is fixed to the specified capacity, so that all types of `TimeProfile` can be used.
   In addition, all values have to be non-negative.
 - **`opex_var::TimeProfile`**:\
   The variable operating expenses are based on the capacity utilization through the variable [`:cap_use`](@extref EnergyModelsBase man-opt_var-cap).
@@ -40,6 +40,7 @@ The standard fields are given as:
 - **`data::Vector{<:ExtensionData}`**:\
   An entry for providing additional data to the model.
   In the current version, it is used for providing `EmissionsData`.
+  Investment data (`InvestmentData`) is not allowed and is rejected by the checks.
 
   !!! note "Constructor for `ActivationCostNode`"
       The field `data` is not required as we include a constructor when the value is excluded.
@@ -66,6 +67,7 @@ The standard fields are given as:
 - **`activation_consumption::Dict{<:Resource,<:Real}`**:\
   Required consumption of the input resources when the node switches on.
   Note that the value is the absolute required value and the resource **must** be included in the `input` dictionary.
+  All values have to be non-negative.
 
 ## [Mathematical description](@id nodes-activationcostnode-math)
 

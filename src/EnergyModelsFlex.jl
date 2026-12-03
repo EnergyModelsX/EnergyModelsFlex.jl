@@ -16,7 +16,6 @@ using EnergyModelsRenewableProducers
 
 const TS = TimeStruct
 const EMB = EnergyModelsBase
-const EMR = EnergyModelsRenewableProducers
 
 for node_type ∈ ["source", "sink", "network", "storage", "link"]
     include("$node_type/datastructures.jl")

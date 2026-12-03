@@ -37,9 +37,6 @@ include("utils.jl")
     # Run all Aqua tests
     include("Aqua.jl")
 
-    # Check if there is need for formatting
-    # include("JuliaFormatter.jl")
-
     @testset "Flex | Links" begin
         for link_type ∈ ["CapacityCostLink"]
             run_node_test("link", link_type)

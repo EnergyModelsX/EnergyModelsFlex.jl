@@ -2,6 +2,10 @@
 
 ## Unversioned
 
+### Minor updates
+
+* Clean-up of the package.
+
 ### Documentation
 
 * Corrected typos and stale descriptions in all docstrings and comments.
@@ -93,13 +97,13 @@
 * Release depends on old versions of `EnergyModelsBase`.
 * It is planned to update the model to the latest version within a short period of time.
 
-## Version 0.2.7 (2025-01-14)
+## Version 0.2.7 (2025-02-17)
 
 ### Enhancement
 
 * Add a Combustion node
 
-## Version 0.2.6 (2025-01-18)
+## Version 0.2.6 (2025-02-14)
 
 ### Enhancement
 

@@ -228,3 +228,54 @@ end
         for t ∈ 𝒯, p ∈ inputs(n))
     end
 end
+
+# Test that a `LimitedFlexibleInput` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = lim_flex_in_case()
+        case_data = EMInp.CaseData(get_time_struct(case), get_products(case), modeltype)
+
+        # Test that the node is created from the input data
+        # - EMInp.create_single_node(node_type::Type{LimitedFlexibleInput}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        node_data = Dict(
+            "type" => "LimitedFlexibleInput",
+            "capacity" => 8,
+            "OPEX_variable" => 0,
+            "OPEX_fixed" => 0,
+            "resource_limits" => Dict("NG" => 1.0, "H₂" => h2_limit),
+            "input" => Dict("NG" => 1 / eff_ng, "H₂" => 1 / eff_h2),
+            "output" => Dict("Gas LHV" => 1),
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = EMInp.create_single_node(node_type, "limited flexible input", args...)
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test all(getproperty(n, f) == getproperty(n_ref, f) for f ∈ fieldnames(typeof(n)))
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::LimitedFlexibleInput)
+        case, modeltype = lim_flex_in_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_lim_flex_in")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_lim_flex_in"))
+        n = only(filter(n -> n.id == "limited flexible input", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test capacity(n) == capacity(n_ref)
+        @test opex_var(n) == opex_var(n_ref)
+        @test opex_fixed(n) == opex_fixed(n_ref)
+        @test issetequal(EMF.limits(n), [ng, h2])
+        @test EMF.limits(n, ng) == 1.0
+        @test EMF.limits(n, h2) == h2_limit
+        @test issetequal(inputs(n), [ng, h2])
+        @test inputs(n, ng) == 1 / eff_ng
+        @test inputs(n, h2) == 1 / eff_h2
+        @test outputs(n) == [gas_lhv]
+        @test outputs(n, gas_lhv) == 1
+        @test isempty(node_data(n))
+    end
+end

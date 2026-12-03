@@ -45,7 +45,7 @@ function flexible_factory_case(; cap=FixedProfile(10))
     )
 
     # Define the sinks (an "external market" for the products)
-    prod_1_marketprice = 1e3 * OperationalProfile([5, 6, 7, 9, 6])
+    prod_1_marketprice = 1e3 * OperationalProfile([5, 6, 7, 9, 7])
     prod_2_marketprice = 1e3 * OperationalProfile([9, 2, 7, 8, 5])
     sink_prod1 = RefSink(
         "sink_prod1",

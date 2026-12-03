@@ -1,4 +1,5 @@
 using EnergyModelsBase
+using EnergyModelsInvestments
 using EnergyModelsRenewableProducers
 using EnergyModelsFlex
 using HiGHS
@@ -9,6 +10,7 @@ using Logging
 
 const EMB = EnergyModelsBase
 const EMF = EnergyModelsFlex
+const EMI = EnergyModelsInvestments
 const EMR = EnergyModelsRenewableProducers
 const TS = TimeStruct
 
@@ -17,8 +19,6 @@ const OPTIMIZER = optimizer_with_attributes(
     HiGHS.Optimizer,
     MOI.Silent() => true,
 )
-⪆(x, y) = x > y || isapprox(x, y; atol = TEST_ATOL)
-⪅(x, y) = x < y || isapprox(x, y; atol = TEST_ATOL)
 
 """
     run_node_test(node_supertype::String, node_type::String)
@@ -47,8 +47,7 @@ include("utils.jl")
         for node_type ∈
             [
             "MultipleInputSink",
-            "BinaryMultipleInputSinkStrat",
-            "ContinuousMultipleInputSinkStrat",
+            "MultipleInputSinkStrat",
             "PeriodDemandSink",
             "LoadShiftingNode",
         ]
@@ -78,5 +77,9 @@ include("utils.jl")
         for node_type ∈ ["StorageEfficiency"]
             run_node_test("storage", node_type)
         end
+    end
+
+    @testset "Flex | Examples" begin
+        include("test_examples.jl")
     end
 end

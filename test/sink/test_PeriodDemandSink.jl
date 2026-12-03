@@ -1,771 +1,990 @@
-# Resources used in the tests
-Power = ResourceCarrier("Power", 0)
-CO2 = ResourceEmit("CO₂", 0)
+# Declare all resources of the case
+power = ResourceCarrier("Power", 0.0)
+co2 = ResourceEmit("CO₂", 1.0)
 
-function per_dem_snk_case(;
-    snk = nothing,
-    repr = false,
-    type = PeriodDemandSink,
-    𝒯 = TwoLevel(
-        1, 1,
-        SimpleTimes(repeat(vcat([2, 2, 2], ones(14), [4]), 7)),
-        op_per_strat=8760.
+# Declare the warnings logged by the checks of a `StratPeriodDemandSink`
+warn_capacity =
+    "The scaled summation of the capacity in each operational period is " *
+    "smaller than the strategic demand in at least one strategic period. As a " *
+    "consequence, a deficit for `demand_sink_strat_deficit` is guaranteed."
+warn_min_sum =
+    "The sum of the minimum period demands is in at least one strategic period " *
+    "larger than 1. As a consequence, a deficit for `demand_sink_deficit` is " *
+    "guaranteed."
+warn_max_sum =
+    "The sum of the maximum period demands is in at least one strategic period " *
+    "smaller than 1. As a consequence, a surplus for `demand_sink_surplus` is " *
+    "guaranteed."
+warn_min_above_max =
+    "The minimum demand through the field `period_min` is larger than the " *
+    "maximum demand through the field `period_max` in at least one demand " *
+    "period resulting in a guaranteed penalty"
+
+"""
+    per_dem_case(snk; kwargs...)
+
+Create the `Case` and `modeltype` for the tests of the period demand sinks. A power source
+with distinct prices within each demand period supplies the sink `snk`, so that the model
+satisfies the demand of a demand period in its cheapest operational periods. The
+default time structure has 2 strategic periods with 3 demand periods of 4 h consisting of
+3, 3, and 2 operational periods of varying duration, and `op_per_strat` is twice the
+duration of the operational periods, so that the strategic scaling factor of the costs is
+2.
+"""
+function per_dem_case(
+    snk;
+    𝒯 = TwoLevel(2, 1, SimpleTimes([1, 1, 2, 2, 1, 1, 2, 2]); op_per_strat = 24.0),
+    price = OperationalProfile([1, 2, 4, 5, 1, 3, 7, 8]),
+    modeltype = OperationalModel(
+        Dict(co2 => FixedProfile(10)),
+        Dict(co2 => FixedProfile(0)),
+        co2,
     ),
 )
+    # Define the different resources
+    𝒫 = [power, co2]
 
-    # The production can only run between 6-20 on weekdays, with capacity of 200.
-    # No production on weekends.
-    weekday_prod = vcat(zeros(3), ones(14)*200, [0])
-    day_1 = [1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 7.5, 9, 10, 9, 7, 6.5, 6, 3.5]
-    day_rest = [1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 9, 8, 6.5, 6, 3.5]
-
-    # Demand for 1500 units per day, and nothing (0) in the weekend with a maximum production
-    # of 200 per hour in between 6:00 and 20:00
-    if repr
-        el_cost = RepresentativeProfile([
-            OperationalProfile(day_1),
-            OperationalProfile(day_rest),
-            OperationalProfile(day_rest),
-            OperationalProfile(day_rest),
-            FixedProfile(1e9),
+    # Create the nodes
+    𝒩 = [
+        RefSource(
+            "power source",
+            FixedProfile(10),
+            price,
             FixedProfile(0),
-            FixedProfile(0),
-        ])
-        week_prod = RepresentativeProfile([
-            OperationalProfile(weekday_prod),
-            OperationalProfile(weekday_prod),
-            OperationalProfile(weekday_prod),
-            OperationalProfile(weekday_prod),
-            OperationalProfile(weekday_prod),
-            FixedProfile(0),
-            FixedProfile(0),
-        ])
-        per_dem = RepresentativeProfile([fill(1500, 5)..., 0, 0])
-        snk_sur = RepresentativeProfile(vcat([-8], zeros(6)))
-        per_min = RepresentativeProfile(vcat(ones(5)*.10, [0, 0]))
-        per_max = RepresentativeProfile(vcat(ones(5)*.25, [0, 0]))
-    else
-        el_cost = OperationalProfile(vcat(day_1, repeat(day_rest, 3), fill(1e9, 18), zeros(36)))
-        week_prod = OperationalProfile(vcat(repeat(weekday_prod, 5), zeros(36)))
-        per_dem = PartitionProfile([fill(1500, 5)..., 0, 0])
-        snk_sur = PartitionProfile(vcat([-8], zeros(6)))
-        per_min = PartitionProfile(vcat(ones(5)*.10, [0, 0]))
-        per_max = PartitionProfile(vcat(ones(5)*.25, [0, 0]))
-    end
+            Dict(power => 1),
+        ),
+        snk,
+    ]
 
-    src = RefSource(
-        "grid",
-        FixedProfile(500), # kW
-        el_cost,
-        FixedProfile(0),
-        Dict(Power => 1),
-    )
+    # Connect the nodes
+    ℒ = [Direct("power source-sink", 𝒩[1], 𝒩[2])]
 
-    if isnothing(snk)
-        if type == PeriodDemandSink
-            # Demand of 1500 units per day, and nothing (0) in the weekend
-            snk = PeriodDemandSink(
-                "demand_product",
-                week_prod,
-                24,
-                per_dem,
-                Dict(:surplus => snk_sur, :deficit => FixedProfile(1e4)),
-                Dict(Power => 1),
-            )
-        elseif type == StratPeriodDemandSink
-            # Equivalent annual demand for a demand of 1500 units per day, and nothing (0)
-            # in the weekend given by op_per_strat (the multiplier) divided by 24 (period_duration)
-            # and multiplied by 5/7 (5 of 7 days with production) and 1500 (daily demand)
-            strat_demand = 𝒯.op_per_strat / 24 * (5 / 7) * 1500
-            # A minimum of 10 % is produced per day and a maximum of 25 % with no production
-            # on the weekend
-            snk = StratPeriodDemandSink(
-                "demand_product",
-                week_prod,
-                StrategicProfile(ones(length(strategic_periods(𝒯))) * strat_demand),
-                24,
-                per_min,
-                per_max,
-                Dict(
-                    :surplus => FixedProfile(0),
-                    :deficit => FixedProfile(1e4),
-                ),
-                Dict(Power => 1),
-            )
-        end
-    end
-
-    𝒫 = [Power, CO2]
-    𝒩 = [src, snk]
-    ℒ = [Direct("grid-snk", src, snk)]
+    # Input data structure
     case = Case(𝒯, 𝒫, [𝒩, ℒ])
 
-    modeltype = OperationalModel(
-        Dict(CO2 => FixedProfile(1e6)),
-        Dict(CO2 => FixedProfile(100)),
-        CO2,
-    )
+    return case, modeltype
+end
+
+"""
+    per_dem_snk_case(; kwargs...)
+
+Create the `Case` and `modeltype` for the `PeriodDemandSink` tests through
+[`per_dem_case`](@ref), to which the remaining keyword arguments are forwarded. The demand
+of the third demand period exceeds the capacity of the sink in the first strategic period,
+while all demands can be satisfied in the second strategic period.
+"""
+function per_dem_snk_case(;
+    cap = FixedProfile(6),
+    per_dur = 4,
+    per_dem = StrategicProfile([PartitionProfile([12, 20, 30]), PartitionProfile([24, 12, 12])]),
+    penalty = Dict(:surplus => FixedProfile(2), :deficit => FixedProfile(100)),
+    input = Dict(power => 1),
+    data = ExtensionData[],
+    kwargs...,
+)
+    snk = PeriodDemandSink("period demand", cap, per_dur, per_dem, penalty, input, data)
+    return per_dem_case(snk; kwargs...)
+end
+
+function per_dem_snk_model(; kwargs...)
+    case, modeltype = per_dem_snk_case(; kwargs...)
     m = create_model(case, modeltype)
     return m, case, modeltype
 end
 
+"""
+    strat_per_dem_snk_case(; kwargs...)
+
+Create the `Case` and `modeltype` for the `StratPeriodDemandSink` tests through
+[`per_dem_case`](@ref), to which the remaining keyword arguments are forwarded. The
+strategic demands of 60 and 80 correspond to a total energy usage of 30 and 40 due to the
+strategic scaling factor of 2. The fractions of the strategic demand bound the energy
+usage of the demand periods to 6-15, 9-18, and 3-12 in the first and to 8-20, 12-24, and
+4-16 in the second strategic period.
+"""
+function strat_per_dem_snk_case(;
+    cap = FixedProfile(6),
+    strat_demand = StrategicProfile([60, 80]),
+    per_dur = 4,
+    per_min = PartitionProfile([0.2, 0.3, 0.1]),
+    per_max = PartitionProfile([0.5, 0.6, 0.4]),
+    penalty = Dict(:surplus => FixedProfile(2), :deficit => FixedProfile(100)),
+    input = Dict(power => 1),
+    data = ExtensionData[],
+    kwargs...,
+)
+    snk = StratPeriodDemandSink(
+        "strategic period demand",
+        cap,
+        strat_demand,
+        per_dur,
+        per_min,
+        per_max,
+        penalty,
+        input,
+        data,
+    )
+    return per_dem_case(snk; kwargs...)
+end
+
+function strat_per_dem_snk_model(; kwargs...)
+    case, modeltype = strat_per_dem_snk_case(; kwargs...)
+    m = create_model(case, modeltype)
+    return m, case, modeltype
+end
+
+# Test that the fields of the period demand sinks are correctly checked
 @testset "Check functions" begin
     # Set the global to true to suppress the error message
     EMB.TEST_ENV = true
 
-    # Test that the fields of a `PeriodDemandSink` are correctly checked
-    # - EMB.check_node(n::PeriodDemandSink, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
-    @testset "Check - PeriodDemandSink" begin
-        function check_per_dem_sink(;
-            cap = FixedProfile(10),
-            per_dur = 24,
-            per_dem = PartitionProfile([fill(1500, 5)..., 0, 0]),
-            penalty = Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-            input = Dict(Power => 1),
-            𝒯 = TwoLevel(2, 1, SimpleTimes(repeat(vcat([2, 2, 2], ones(14), [4]), 7))),
-        )
-            snk = PeriodDemandSink(
-                "demand_product",
-                cap,
-                per_dur,
-                per_dem,
-                penalty,
-                input,
-            )
+    # - EMB.check_node(n::PeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel, ::Bool)
+    @testset "PeriodDemandSink" begin
+        # Test that the capacity is non-negative in all strategic periods
+        @test_throws AssertionError per_dem_snk_model(; cap = StrategicProfile([6, -6]))
 
-            return per_dem_snk_case(; snk, 𝒯)
-        end
+        # Test that the values of the dictionary `input` are non-negative
+        @test_throws AssertionError per_dem_snk_model(; input = Dict(power => -1))
 
-        # Test that a wrong capacity is caught by the checks
-        @test_throws AssertionError check_per_dem_sink(; cap=FixedProfile(-25))
+        # Test that the keys `:surplus` and `:deficit` are required in the penalties
+        penalty = Dict(:surplus => FixedProfile(2))
+        @test_throws AssertionError per_dem_snk_model(; penalty)
+        penalty = Dict(:deficit => FixedProfile(100))
+        @test_throws AssertionError per_dem_snk_model(; penalty)
 
-        # Test that a wrong input is caught by the checks
-        @test_throws AssertionError check_per_dem_sink(; input = Dict(Power => -1))
+        # Test that the penalties can be indexed by a demand period
+        penalty = Dict(:surplus => OperationalProfile([2]), :deficit => FixedProfile(100))
+        @test_throws AssertionError per_dem_snk_model(; penalty)
+        penalty = Dict(:surplus => FixedProfile(2), :deficit => OperationalProfile([100]))
+        @test_throws AssertionError per_dem_snk_model(; penalty)
 
-        # Test that a wrong penalty dictionary is caught
-        penalties = [
-            Dict(:surplus => FixedProfile(0)),
-            Dict(:deficit => FixedProfile(0)),
-            Dict(:surplus => OperationalProfile([0]), :deficit => FixedProfile(1e4)),
-            Dict(:surplus => FixedProfile(0), :deficit => OperationalProfile([1e4])),
-            Dict(:surplus => FixedProfile(-1e5), :deficit => FixedProfile(1e4)),
-        ]
-        for penalty ∈ penalties
-            @test_throws AssertionError check_per_dem_sink(; penalty)
-        end
+        # Test that the sum of the penalties is non-negative in all strategic periods
+        penalty = Dict(:surplus => StrategicProfile([2, -200]), :deficit => FixedProfile(100))
+        @test_throws AssertionError per_dem_snk_model(; penalty)
 
-        # Test that a wrong period duration is caught by the checks, including in other time
-        # structures
-        @test_throws AssertionError check_per_dem_sink(; per_dur=25)
-        @test_throws AssertionError check_per_dem_sink(; per_dur=StrategicProfile([25, 24]))
-        week = SimpleTimes(repeat(vcat([2, 2, 2], ones(14), [4]), 7))
-        opscen = OperationalScenarios(2, [week, week], [0.5, 0.5])
-        𝒯 = TwoLevel(2, 1, opscen; op_per_strat=8760.)
-        @test_throws AssertionError check_per_dem_sink(; per_dur=25, 𝒯)
-        @test_throws AssertionError check_per_dem_sink(; per_dur=StrategicProfile([25, 24]), 𝒯)
-        rep = RepresentativePeriods(2, 8760., [.5, .5], [week, week])
-        𝒯 = TwoLevel(2, 1, rep; op_per_strat=8760.)
-        @test_throws AssertionError check_per_dem_sink(; per_dur=25, 𝒯)
-        @test_throws AssertionError check_per_dem_sink(; per_dur=StrategicProfile([25, 24]), 𝒯)
+        # FIXME: The demand periods are calculated before the profile type of the period
+        #        duration is checked, so an `OperationalProfile` fails in `TimeStruct`.
+        #        Replace by `@test_throws AssertionError` once the check is fixed
+        @test_throws ErrorException per_dem_snk_model(; per_dur = OperationalProfile([4]))
 
-        # Test that a wrong period demand is caught by the checks
-        @test_throws AssertionError check_per_dem_sink(; per_dem=OperationalProfile([25]))
-        @test_throws AssertionError check_per_dem_sink(; per_dem=FixedProfile(-10))
+        # Test that the period duration tiles the time structure
+        @test_throws AssertionError per_dem_snk_model(; per_dur = 3)
+
+        # Test that the period demand can be indexed by a demand period
+        @test_throws AssertionError per_dem_snk_model(; per_dem = OperationalProfile([12]))
+
+        # Test that the period demand is non-negative in all strategic periods
+        @test_throws AssertionError per_dem_snk_model(; per_dem = StrategicProfile([12, -12]))
     end
 
-    # Test that the fields of a `StratPeriodDemandSink` are correctly checked
-    # - EMB.check_node(n::StratPeriodDemandSink, 𝒯, modeltype::EnergyModel, check_timeprofiles::Bool)
-    @testset "Check - StratPeriodDemandSink" begin
-        function check_per_dem_sink(;
-            cap = FixedProfile(1500),
-            strat_demand = FixedProfile(1500*5/168),
-            per_dur = 24,
-            per_min = PartitionProfile([10, 10, 10, 10, 0, 0]./100),
-            per_max = PartitionProfile([25, 25, 25, 25, 0, 0]./100),
-            penalty = Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-            input = Dict(Power => 1),
-            𝒯 = TwoLevel(1, 1, SimpleTimes(repeat(vcat([2, 2, 2], ones(14), [4]), 7))),
-        )
-            snk = StratPeriodDemandSink(
-                "demand_product",
-                cap,
-                strat_demand,
-                per_dur,
-                per_min,
-                per_max,
-                penalty,
-                input,
-            )
+    # - EMB.check_node(n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel, ::Bool)
+    @testset "StratPeriodDemandSink" begin
+        # Test that the capacity is non-negative in all strategic periods
+        @test_throws AssertionError strat_per_dem_snk_model(; cap = StrategicProfile([6, -6]))
 
-            return per_dem_snk_case(; snk, 𝒯)
-        end
+        # Test that the values of the dictionary `input` are non-negative
+        @test_throws AssertionError strat_per_dem_snk_model(; input = Dict(power => -1))
 
-        # Test that a wrong capacity is caught by the checks
-        @test_throws AssertionError check_per_dem_sink(; cap=FixedProfile(-25))
+        # Test that the keys `:surplus` and `:deficit` are required in the penalties
+        penalty = Dict(:surplus => FixedProfile(2))
+        @test_throws AssertionError strat_per_dem_snk_model(; penalty)
+        penalty = Dict(:deficit => FixedProfile(100))
+        @test_throws AssertionError strat_per_dem_snk_model(; penalty)
 
-        # Test that a wrong strategic demand is caught by the checks
-        @test_throws AssertionError check_per_dem_sink(; strat_demand=FixedProfile(-25))
-        @test_throws AssertionError check_per_dem_sink(; strat_demand=OperationalProfile([1]))
+        # Test that the penalties can be indexed by a strategic period
+        penalty = Dict(:surplus => RepresentativeProfile([2]), :deficit => FixedProfile(100))
+        @test_throws AssertionError strat_per_dem_snk_model(; penalty)
+        penalty = Dict(:surplus => FixedProfile(2), :deficit => RepresentativeProfile([100]))
+        @test_throws AssertionError strat_per_dem_snk_model(; penalty)
 
-        # Test that a warning is thrown if the operational capacity is to small to satisfy
-        # the strategic period demand
-        msg = "The scaled summation of the capacity in each operational period is smaller " *
-            "than the strategic demand in at least one strategic period. As a consequence, " *
-            "a deficit for `demand_sink_strat_deficit` is guaranteed."
-        @test_logs (:warn, msg) check_per_dem_sink(; cap=FixedProfile(0.1))
+        # Test that the sum of the penalties is non-negative in all strategic periods
+        penalty = Dict(:surplus => StrategicProfile([2, -200]), :deficit => FixedProfile(100))
+        @test_throws AssertionError strat_per_dem_snk_model(; penalty)
 
-        # Test that a wrong input is caught by the checks
-        @test_throws AssertionError check_per_dem_sink(; input = Dict(Power => -1))
+        # Test that the strategic demand can be indexed by a strategic period
+        strat_demand = OperationalProfile([60])
+        @test_throws AssertionError strat_per_dem_snk_model(; strat_demand)
 
-        # Test that a wrong penalty dictionary is caught
-        penalties = [
-            Dict(:surplus => FixedProfile(0)),
-            Dict(:deficit => FixedProfile(0)),
-            Dict(:surplus => OperationalProfile([0]), :deficit => FixedProfile(1e4)),
-            Dict(:surplus => FixedProfile(0), :deficit => OperationalProfile([1e4])),
-            Dict(:surplus => RepresentativeProfile([0]), :deficit => FixedProfile(1e4)),
-            Dict(:surplus => FixedProfile(0), :deficit => RepresentativeProfile([1e4])),
-            Dict(:surplus => FixedProfile(-1e5), :deficit => FixedProfile(1e4)),
-        ]
-        for penalty ∈ penalties
-            @test_throws AssertionError check_per_dem_sink(; penalty)
-        end
+        # Test that the strategic demand is non-negative in all strategic periods
+        strat_demand = StrategicProfile([60, -80])
+        @test_throws AssertionError strat_per_dem_snk_model(; strat_demand)
 
-        # Test that a wrong period length is caught by the checks, including in other time
-        # structures
-        @test_throws AssertionError check_per_dem_sink(; per_dur=25)
-        week = SimpleTimes(repeat(vcat([2, 2, 2], ones(14), [4]), 7))
-        opscen = OperationalScenarios(2, [week, week], [0.5, 0.5])
-        𝒯 = TwoLevel(1, 1, opscen; op_per_strat=8760.)
-        @test_throws AssertionError check_per_dem_sink(; per_dur=25, 𝒯)
-        rep = RepresentativePeriods(2, 8760., [.5, .5], [week, week])
-        𝒯 = TwoLevel(1, 1, rep; op_per_strat=8760.)
-        @test_throws AssertionError check_per_dem_sink(; per_dur=25, 𝒯)
+        # Test that a warning is logged if the capacity cannot satisfy the strategic demand
+        @test_logs (:warn, warn_capacity) strat_per_dem_snk_model(; cap = FixedProfile(2))
 
-        # Test that a wrong period limits are caught by the checks
-        @test_throws AssertionError check_per_dem_sink(; per_min=OperationalProfile([25]))
-        @test_throws AssertionError check_per_dem_sink(; per_min=FixedProfile(-1))
-        @test_throws AssertionError check_per_dem_sink(; per_min=FixedProfile(1.1))
-        @test_throws AssertionError check_per_dem_sink(; per_max=OperationalProfile([25]))
-        @test_throws AssertionError check_per_dem_sink(; per_max=FixedProfile(-1))
-        @test_throws AssertionError check_per_dem_sink(; per_max=FixedProfile(1.1))
+        # FIXME: The demand periods are calculated without any check of the profile type of
+        #        the period duration, so an `OperationalProfile` fails in `TimeStruct`.
+        #        Replace by `@test_throws AssertionError` once a check is implemented
+        @test_throws ErrorException strat_per_dem_snk_model(; per_dur = OperationalProfile([4]))
 
-        # Test that warnings are provided if the period limits enforce using the penalties
-        msg = "The sum of the minimum period demands is in at least one strategic period " *
-            "larger than 1. As a consequence, a deficit for `demand_sink_deficit` is " *
-            "guaranteed."
-        per_min = PartitionProfile([30, 30, 30, 30, 0, 0]./100)
-        per_max = PartitionProfile([40, 40, 40, 40, 0, 0]./100)
-        @test_logs (:warn, msg) check_per_dem_sink(; per_min, per_max)
-        msg = "The sum of the maximum period demands is in at least one strategic period " *
-            "smaller than 1. As a consequence, a surplus for `demand_sink_surplus` is " *
-            "guaranteed."
-        @test_logs (:warn, msg) check_per_dem_sink(; per_max=FixedProfile(0.1))
-        msg = "The minimum demand through the field `period_min` is larger than the " *
-            "maximum demand through the field `period_max` in at least one demand " *
-            "period resulting in a guaranteed penalty"
-        per_min = PartitionProfile([10, 10, 10, 10, 10, 0]./100)
-        @test_logs (:warn, msg) check_per_dem_sink(; per_min)
+        # Test that the period duration tiles the time structure
+        @test_throws AssertionError strat_per_dem_snk_model(; per_dur = 3)
+
+        # Test that the minimum period demand can be indexed by a demand period and is in
+        # the range [0, 1] in all demand periods
+        @test_throws AssertionError strat_per_dem_snk_model(; per_min = OperationalProfile([0.2]))
+        per_min = PartitionProfile([0.2, 0.3, -0.1])
+        @test_throws AssertionError strat_per_dem_snk_model(; per_min)
+        per_min = PartitionProfile([0.2, 0.3, 1.1])
+        @test_throws AssertionError strat_per_dem_snk_model(; per_min)
+
+        # Test that the maximum period demand can be indexed by a demand period and is in
+        # the range [0, 1] in all demand periods
+        @test_throws AssertionError strat_per_dem_snk_model(; per_max = OperationalProfile([0.5]))
+        per_max = PartitionProfile([0.5, 0.6, -0.1])
+        @test_throws AssertionError strat_per_dem_snk_model(; per_max)
+        per_max = PartitionProfile([0.5, 0.6, 1.1])
+        @test_throws AssertionError strat_per_dem_snk_model(; per_max)
+
+        # Test that warnings are logged if the period limits guarantee penalties
+        per_min = PartitionProfile([0.6, 0.6, 0.6])
+        per_max = PartitionProfile([0.6, 0.6, 0.6])
+        @test_logs (:warn, warn_min_sum) strat_per_dem_snk_model(; per_min, per_max)
+        per_max = PartitionProfile([0.3, 0.3, 0.3])
+        @test_logs (:warn, warn_max_sum) strat_per_dem_snk_model(; per_max)
+        per_min = PartitionProfile([0.2, 0.7, 0.1])
+        @test_logs (:warn, warn_min_above_max) strat_per_dem_snk_model(; per_min)
+
+        # FIXME: The sums of the period limits are calculated over the demand periods of
+        #        all operational scenarios of a strategic period, so limits that sum to 0.6
+        #        within each scenario are reported as exceeding 1; this is the current
+        #        behavior and planned to change
+        ops = SimpleTimes(8, 1)
+        oscs = OperationalScenarios(2, [ops, ops], [0.5, 0.5])
+        𝒯 = TwoLevel(1, 1, oscs; op_per_strat = 16.0)
+        strat_demand = FixedProfile(60)
+        per_min = PartitionProfile([0.3, 0.3])
+        @test_logs (:warn, warn_min_sum) strat_per_dem_snk_model(; 𝒯, strat_demand, per_min)
     end
 
-    # Set the global again to false
+    # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false
 end
 
+# Test that the utility functions of the period demand sinks return the correct values
 @testset "Utility functions" begin
-    # Create the node and time structure
-    cap = FixedProfile(10)
-    per_dur = 24
-    per_dem = PartitionProfile([fill(1500, 5)..., 0, 0])
-    snk = PeriodDemandSink(
-        "demand_product",
-        cap,
-        per_dur,
-        per_dem,
-        Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-        Dict(Power => 0.5),
-    )
-    strat_demand = FixedProfile(1500*5/168)
-    per_min = PartitionProfile([10, 10, 10, 10, 0, 0])
-    per_max = PartitionProfile([25, 25, 25, 25, 0, 0])
-    strat_snk = StratPeriodDemandSink(
-        "demand_product",
-        cap,
-        strat_demand,
-        per_dur,
-        per_min,
-        per_max,
-        Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-        Dict(Power => 0.5),
-    )
-    strat_demand = FixedProfile(1500*5/168)
-    per_min = PartitionProfile([10, 10, 10, 10, 0, 0])
-    per_max = PartitionProfile([25, 25, 25, 25, 0, 0])
-    strat_snk = StratPeriodDemandSink(
-        "demand_product",
-        cap,
-        strat_demand,
-        per_dur,
-        per_min,
-        per_max,
-        Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-        Dict(Power => 0.5),
-    )
-    𝒯 = TwoLevel(1, 1, SimpleTimes(7 * 24, 1))
-    𝒯ᵖᵈ = EMF.periods(snk, 𝒯)
+    # Create the cases with the default profiles, bound to compare the profiles, extract
+    # the nodes, and create a time structure for the indexed extraction functions with 3
+    # demand periods of 4 h in each of the 2 strategic periods
+    per_dem = StrategicProfile([PartitionProfile([12, 20, 30]), PartitionProfile([24, 12, 12])])
+    strat_dem = StrategicProfile([60, 80])
+    per_min = PartitionProfile([0.2, 0.3, 0.1])
+    per_max = PartitionProfile([0.5, 0.6, 0.4])
+    case_per_dem, = per_dem_snk_case(; per_dem)
+    case_strat, = strat_per_dem_snk_case(; strat_demand = strat_dem, per_min, per_max)
+    per_dem_snk = get_nodes(case_per_dem)[2]
+    strat_per_dem_snk = get_nodes(case_strat)[2]
+    𝒯 = TwoLevel(2, 1, SimpleTimes(12, 1))
+    𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+    𝒯ᵖᵈ = EMF.periods(per_dem_snk, 𝒯)
 
-    @testset "Utility - Constructor" begin
-        @testset "Constructor - PeriodDemandSink" begin
-            # Test that all constructor methods are working
-            snk_2 = PeriodDemandSink(
-                "demand_product",
-                cap,
-                per_dur,
-                per_dem,
-                Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-                Dict(Power => 0.5),
-                ExtensionData[]
-            )
-            snk_3 = PeriodDemandSink(
-                "demand_product",
-                cap,
-                FixedProfile(per_dur),
-                per_dem,
-                Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-                Dict(Power => 0.5),
-            )
-            snk_4 = PeriodDemandSink(
-                "demand_product",
-                cap,
-                PartitionProfile(ones(7)*24),
-                per_dem,
-                Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-                Dict(Power => 0.5),
-            )
-        snk_5 = PeriodDemandSink(
-            "demand_product",
-            per_dur,
-            [fill(1500, 5)..., 0, 0],
-            cap,
-            Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-            Dict(Power => 0.5),
-        )
-        snk_6 = PeriodDemandSink(
-            "demand_product",
-            per_dur,
-            [fill(1500, 5)..., 0, 0],
-            cap,
-            Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-            Dict(Power => 0.5),
-            ExtensionData[]
-        )
-
-            for field ∈ fieldnames(PeriodDemandSink)
-                if field ≠ :period_duration && field ≠ :period_demand
-                    @test getproperty(snk, field) == getproperty(snk_2, field)
-                    @test getproperty(snk, field) == getproperty(snk_3, field)
-                    @test getproperty(snk, field) == getproperty(snk_4, field)
-                @test getproperty(snk, field) == getproperty(snk_5, field)
-                @test getproperty(snk, field) == getproperty(snk_6, field)
-                else
-                    @test all(
-                        getproperty(snk, field)[t_pd] == getproperty(snk_2, field)[t_pd]
-                    for t_pd ∈ 𝒯ᵖᵈ)
-                    @test all(
-                        getproperty(snk, field)[t_pd] == getproperty(snk_3, field)[t_pd]
-                    for t_pd ∈ 𝒯ᵖᵈ)
-                    @test all(
-                        getproperty(snk, field)[t_pd] == getproperty(snk_4, field)[t_pd]
-                    for t_pd ∈ 𝒯ᵖᵈ)
-                @test all(
-                    getproperty(snk, field)[t_pd] == getproperty(snk_5, field)[t_pd]
-                for t_pd ∈ 𝒯ᵖᵈ)
-                @test all(
-                    getproperty(snk, field)[t_pd] == getproperty(snk_6, field)[t_pd]
-                for t_pd ∈ 𝒯ᵖᵈ)
-                end
-            end
-        end
-        @testset "Constructor - StratPeriodDemandSink" begin
-            # Test that all constructor methods are working
-            strat_snk_2 = StratPeriodDemandSink(
-                "demand_product",
-                cap,
-                strat_demand,
-                per_dur,
-                per_min,
-                per_max,
-                Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-                Dict(Power => 0.5),
-                ExtensionData[]
-            )
-            strat_snk_3 = StratPeriodDemandSink(
-                "demand_product",
-                cap,
-                strat_demand,
-                FixedProfile(per_dur),
-                per_min,
-                per_max,
-                Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-                Dict(Power => 0.5),
-            )
-            strat_snk_4 = StratPeriodDemandSink(
-                "demand_product",
-                cap,
-                strat_demand,
-                PartitionProfile(ones(7)*24),
-                per_min,
-                per_max,
-                Dict(:surplus => FixedProfile(0), :deficit => FixedProfile(1e4)),
-                Dict(Power => 0.5),
-            )
-
-            for field ∈ fieldnames(StratPeriodDemandSink)
-                if field ≠ :period_duration
-                    @test getproperty(strat_snk, field) == getproperty(strat_snk_2, field)
-                    @test getproperty(strat_snk, field) == getproperty(strat_snk_3, field)
-                    @test getproperty(strat_snk, field) == getproperty(strat_snk_4, field)
-                else
-                    @test all(
-                        getproperty(strat_snk, field)[t_pd] ==
-                            getproperty(strat_snk_2, field)[t_pd]
-                    for t_pd ∈ 𝒯ᵖᵈ)
-                    @test all(
-                        getproperty(strat_snk, field)[t_pd] ==
-                            getproperty(strat_snk_3, field)[t_pd]
-                    for t_pd ∈ 𝒯ᵖᵈ)
-                    @test all(
-                        getproperty(strat_snk, field)[t_pd] ==
-                            getproperty(strat_snk_4, field)[t_pd]
-                    for t_pd ∈ 𝒯ᵖᵈ)
-                end
-            end
-        end
+    @testset "Identification functions" begin
+        # Functions of EnergyModelsBase
+        nodes = [per_dem_snk, strat_per_dem_snk]
+        @test all(has_input(n) for n ∈ nodes)
+        @test all(!has_output(n) for n ∈ nodes)
+        @test all(has_capacity(n) for n ∈ nodes)
+        @test all(has_opex(n) for n ∈ nodes)
+        @test all(!has_emissions(n) for n ∈ nodes)
     end
 
-    @testset "Utility - Identification functions" begin
-        # Test that all identification functions are working
-        @testset "Identification - PeriodDemandSink" begin
-            @test EMB.has_input(snk)
-            @test !EMB.has_emissions(snk)
-            @test !EMB.has_output(snk)
-        end
-        @testset "Identification - StratPeriodDemandSink" begin
-            @test EMB.has_input(strat_snk)
-            @test !EMB.has_emissions(strat_snk)
-            @test !EMB.has_output(strat_snk)
-        end
-    end
+    @testset "Extraction functions" begin
+        """
+            per_dem_extraction_test(n, 𝒯)
 
-    @testset "Utility - Extraction functions" begin
-        # Test that all EMB extraction functions are working
-        @testset "Extraction - PeriodDemandSink" begin
-            @test capacity(snk) == FixedProfile(10)
-            @test all(capacity(snk, t) == 10 for t ∈ 𝒯)
-            @test inputs(snk) == [Power]
-            @test inputs(snk, Power) == 0.5
-            @test surplus_penalty(snk) == FixedProfile(0)
-            @test all(surplus_penalty(snk, t) == 0 for t ∈ 𝒯)
-            @test deficit_penalty(snk) == FixedProfile(1e4)
-            @test all(deficit_penalty(snk, t) == 1e4 for t ∈ 𝒯)
-            @test node_data(snk) == ExtensionData[]
+        Test the extraction functions that both period demand sinks share for the node `n`
+        with the field values of the nodes above and the time structure `𝒯`.
+        """
+        function per_dem_extraction_test(n, 𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
 
-            # Test that all EMF extraction functions are working
-            @test EMF.periods(snk, 𝒯) == partition_duration(𝒯, per_dur)
-            @test EMF.period_demand(snk) == per_dem
-            @test all(
-                EMF.period_demand(snk, t_dp) == per_dem[t_dp]
-            for t_dp ∈ EMF.periods(snk, 𝒯))
+            # Functions of EnergyModelsBase
+            @test capacity(n) == FixedProfile(6)
+            @test all(capacity(n, t) == 6 for t ∈ 𝒯)
+            @test inputs(n) == [power]
+            @test inputs(n, power) == 1
+            @test outputs(n) == Resource[]
+            @test surplus_penalty(n) == FixedProfile(2)
+            @test all(surplus_penalty(n, t_pd) == 2 for t_pd ∈ 𝒯ᵖᵈ)
+            @test deficit_penalty(n) == FixedProfile(100)
+            @test all(deficit_penalty(n, t_pd) == 100 for t_pd ∈ 𝒯ᵖᵈ)
+            @test node_data(n) == ExtensionData[]
+
+            # New functions of EnergyModelsFlex, including the layout of the demand
+            # periods, which restart in each strategic period
+            @test EMF.period_duration(n) == FixedProfile(4)
+            @test all(EMF.period_duration(n, t_pd) == 4 for t_pd ∈ 𝒯ᵖᵈ)
+            @test EMF.periods(n, 𝒯) == partition_duration(𝒯, FixedProfile(4))
+            @test all(collect(𝒯ᵖᵈ[k]) == collect(𝒯)[(4k-3):(4k)] for k ∈ 1:6)
+            @test EMF.number_of_periods(n, 𝒯) == 6
         end
-        @testset "Extraction - StratPeriodDemandSink" begin
-            @test capacity(snk) == FixedProfile(10)
-            @test all(capacity(strat_snk, t) == 10 for t ∈ 𝒯)
-            @test inputs(strat_snk) == [Power]
-            @test inputs(strat_snk, Power) == 0.5
-            @test surplus_penalty(strat_snk) == FixedProfile(0)
-            @test all(surplus_penalty(strat_snk, t) == 0 for t ∈ 𝒯)
-            @test deficit_penalty(strat_snk) == FixedProfile(1e4)
-            @test all(deficit_penalty(strat_snk, t) == 1e4 for t ∈ 𝒯)
-            @test node_data(strat_snk) == ExtensionData[]
 
-            # Test that all EMF extraction functions are working
-            @test EMF.periods(strat_snk, 𝒯) == partition_duration(𝒯, per_dur)
-            # @test_throws FieldError EMF.period_demand(strat_snk)
-            @test EMF.strategic_demand(strat_snk) == strat_demand
-            @test all(
-                EMF.strategic_demand(strat_snk, t_inv) == strat_demand[t_inv]
-            for t_inv ∈ strategic_periods(𝒯))
-            @test EMF.period_demand_min(strat_snk) == per_min
-            @test all(
-                EMF.period_demand_min(strat_snk, t_dp) == per_min[t_dp]
-            for t_dp ∈ EMF.periods(strat_snk, 𝒯))
-            @test EMF.period_demand_max(strat_snk) == per_max
-            @test all(
-                EMF.period_demand_max(strat_snk, t_dp) == per_max[t_dp]
-            for t_dp ∈ EMF.periods(strat_snk, 𝒯))
+        @testset "PeriodDemandSink" begin
+            # Test the shared extraction functions
+            n = per_dem_snk
+            per_dem_extraction_test(n, 𝒯)
+
+            # New functions of EnergyModelsFlex for the period demand
+            @test EMF.period_demand(n) == per_dem
+            @test all(EMF.period_demand(n, t_pd) == per_dem[t_pd] for t_pd ∈ 𝒯ᵖᵈ)
         end
-    end
 
-    @testset "Utility - Other functions" begin
-        # Test that all other functions required for a PeriodDemandSink are working
-        @test EMF.number_of_periods(snk, 𝒯) == 7
-        @test EMF.number_of_periods(strat_snk, 𝒯) == 7
+        @testset "StratPeriodDemandSink" begin
+            # Test the shared extraction functions and the penalties indexed by strategic
+            # periods
+            n = strat_per_dem_snk
+            per_dem_extraction_test(n, 𝒯)
+            @test all(surplus_penalty(n, t_inv) == 2 for t_inv ∈ 𝒯ᴵⁿᵛ)
+            @test all(deficit_penalty(n, t_inv) == 100 for t_inv ∈ 𝒯ᴵⁿᵛ)
+
+            # New functions of EnergyModelsFlex for the strategic demand and its limits
+            @test EMF.strategic_demand(n) == strat_dem
+            @test all(EMF.strategic_demand(n, t_inv) == strat_dem[t_inv] for t_inv ∈ 𝒯ᴵⁿᵛ)
+            @test EMF.period_demand_min(n) == per_min
+            @test all(EMF.period_demand_min(n, t_pd) == per_min[t_pd] for t_pd ∈ 𝒯ᵖᵈ)
+            @test EMF.period_demand_max(n) == per_max
+            @test all(EMF.period_demand_max(n, t_pd) == per_max[t_pd] for t_pd ∈ 𝒯ᵖᵈ)
+        end
     end
 end
 
-@testset "Constraint implementation - PeriodDemandSink" begin
+# Test that all constructors of the period demand sinks result in the same node
+@testset "Constructor methods" begin
+    """
+        same_node(n, n_ref, 𝒯ᵖᵈ)
 
-    # Create a test set for testing the invariants
-    function per_sink_tests(m, case; repr=false, oscs=1)
-        set_optimizer(m, OPTIMIZER)
-        optimize!(m)
-
-        # Test optimal solution
-        general_tests(m)
-
-        # Extract the required values from the case and node
-        𝒯 = get_time_struct(case)
-        𝒯ᴵⁿᵛ = strategic_periods(𝒯)
-        t_inv = first(𝒯ᴵⁿᵛ)
-        snk = get_nodes(case)[2]
-        pers = EMF.periods(snk, 𝒯)
-
-        # Adjust the variables based on the chosne time structure
-        if repr
-            main_day = OperationalProfile(vcat(zeros(3), ones(6)*200, zeros(6), [100, 200], [0]))
-            prod = RepresentativeProfile(vcat(
-                OperationalProfile(vcat(zeros(3), ones(8)*200, zeros(3), ones(3)*200, [0])),
-                main_day,
-                main_day,
-                main_day,
-                FixedProfile(0),
-                FixedProfile(0),
-                FixedProfile(0),
-            ))
-            demand_pd = RepresentativeProfile([2200, fill(1500, 3)..., 0, 0, 0])
-            deficit_pd = RepresentativeProfile([0, 0, 0, 0, 1500, 0, 0])
-            surplus_pd = RepresentativeProfile([700, 0, 0, 0, 0, 0, 0])
-        else
-            prod = OperationalProfile(vcat(
-                vcat(zeros(3), ones(8)*200, zeros(3), ones(3)*200, [0]),
-                repeat(vcat(zeros(3), ones(6)*200, zeros(6), [100, 200], [0]), 3),
-                zeros(54),
-            ))
-            demand_pd = PartitionProfile([2200, fill(1500, 3)..., 0, 0, 0])
-            deficit_pd = PartitionProfile([0, 0, 0, 0, 1500, 0, 0])
-            surplus_pd = PartitionProfile([700, 0, 0, 0, 0, 0, 0])
-        end
-
-        # Test the variable generation
-        @test length(m[:demand_sink_surplus][snk, :]) == 14 * oscs
-        @test length(m[:demand_sink_deficit][snk, :]) == 14 * oscs
-
-        # Tests for the capacity function
-        # EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, modeltype::EnergyModel)
-
-        # Test that the individual deficits and surpluses are correctly calculated
-        @test all(
-            value.(m[:sink_deficit][snk, t]) + value.(m[:cap_use][snk, t]) ≈
-            value.(m[:cap_inst][snk, t]) for t ∈ 𝒯,
-            atol = TEST_ATOL
-        )
-        # Test that the surplus is fixed to 0
-        @test all(is_fixed.(m[:sink_surplus][snk, t]) for t ∈ 𝒯)
-        @test all(value.(m[:sink_surplus][snk, t]) ≈ 0 for t ∈ 𝒯)
-
-        # Test that the production is as planned based on the cost with no production in period
-        # 5 due to the prohibitive costs
-        cap = capacity(snk)
-        deficit = cap - prod
-        @test all(value.(m[:cap_use][snk, t]) ≈ prod[t] for t ∈ 𝒯)
-        @test all(value.(m[:sink_deficit][snk, t]) ≈ deficit[t] for t ∈ 𝒯)
-
-        # Test that the demand is fulfilled for the first 4 periods and the last 2
-        @test all(sum(value.(m[:cap_use][snk, t]) for t ∈ t_pd) ≈ demand_pd[t_pd] for t_pd ∈ pers)
-        @test all(value.(m[:demand_sink_deficit][snk, t_pd]) ≈ deficit_pd[t_pd] for t_pd ∈ pers)
-        @test all(value.(m[:demand_sink_surplus][snk, t_pd]) ≈ surplus_pd[t_pd] for t_pd ∈ pers)
-
-        # Test the upper bound on the installed capacity and the value for the capacity
-        @test all(value.(m[:cap_use][snk, t]) ≲ value.(m[:cap_inst][snk, t]) for t ∈ 𝒯)
-        @test all(is_fixed.(m[:cap_inst][snk, t]) for t ∈ 𝒯)
-        @test all(value.(m[:cap_inst][snk, t]) ≈ capacity(snk, t) for t ∈ 𝒯)
-
-        # Test that the fixed OPEX is set to 0
-        # - EMB.constraints_opex_fixed(m, n::Sink, 𝒯ᴵⁿᵛ, modeltype::EnergyModel)
-        @test all(is_fixed.(m[:opex_fixed][snk, t_inv]) for t_inv ∈ 𝒯ᴵⁿᵛ)
-        @test all(value.(m[:opex_fixed][snk, t_inv]) ≈ 0 for t_inv ∈ 𝒯ᴵⁿᵛ)
-
-        # Test that the variable OPEX is correctly calculated
-        # - EMB.constraints_opex_fixed(m, n::AbstractPeriodDemandSink, 𝒯ᴵⁿᵛ, modeltype::EnergyModel)
-        @test all(
-            value.(m[:opex_var][snk, t_inv]) ≈
-                sum(
-                    (value.(m[:demand_sink_deficit][snk, t_pd]) * deficit_penalty(snk, t_pd) +
-                    value.(m[:demand_sink_surplus][snk, t_pd]) * surplus_penalty(snk, t_pd)) *
-                    multiple_strat(t_inv, first(t_pd)) * probability(first(t_pd))
-                for t_pd ∈ EMF.periods(snk, t_inv))
-        for t_inv ∈ 𝒯ᴵⁿᵛ)
-        @test all(
-            value.(m[:opex_var][snk, t_inv]) ≈ 8760/24/7 * (1e4*1500 - 8 * 700)
-        for t_inv ∈ 𝒯ᴵⁿᵛ)
-
-        return objective_value(m)
+    Return `true` if the nodes `n` and `n_ref` have the same field values. The profiles
+    indexed by demand periods are compared through their values in the demand periods
+    `𝒯ᵖᵈ`, as `PartitionProfile`s cannot be compared directly.
+    """
+    function same_node(n, n_ref, 𝒯ᵖᵈ)
+        pd_fields = (:period_duration, :period_demand, :period_min, :period_max)
+        fnames = fieldnames(typeof(n_ref))
+        bool_fields = all(
+            getproperty(n, field) == getproperty(n_ref, field)
+        for field ∈ fnames if field ∉ pd_fields)
+        bool_profiles = all(
+            getproperty(n, field)[t_pd] == getproperty(n_ref, field)[t_pd]
+        for field ∈ fnames for t_pd ∈ 𝒯ᵖᵈ if field ∈ pd_fields)
+        return bool_fields && bool_profiles
     end
 
-    # Create and optimize the model
-    ops = vcat([2, 2, 2], ones(14), [4])
-    𝒯 = TwoLevel(2, 1, SimpleTimes(repeat(ops, 7)), op_per_strat=8760.)
-    m, case, modeltype = per_dem_snk_case(; 𝒯)
-    obj_1 = per_sink_tests(m, case)
+    # Create the time structure for the comparison of the demand period profiles
+    𝒯 = TwoLevel(1, 1, SimpleTimes(12, 1))
+    𝒯ᵖᵈ = partition_duration(𝒯, FixedProfile(4))
+    penalty = Dict(:surplus => FixedProfile(2), :deficit => FixedProfile(100))
+    input = Dict(power => 1)
 
-    𝒯 = TwoLevel(2, 1, OperationalScenarios(2, SimpleTimes(repeat(ops, 7))), op_per_strat=8760.)
-    m, case, modeltype = per_dem_snk_case(; 𝒯)
-    obj_2 = per_sink_tests(m, case; oscs=2)
+    @testset "PeriodDemandSink" begin
+        # Create the reference node through the inner constructor
+        args_1 = ("period demand", FixedProfile(6))
+        args_2 = (PartitionProfile([12, 20, 30]), penalty, input)
+        n_ref = PeriodDemandSink(args_1..., FixedProfile(4), args_2..., ExtensionData[])
 
-    𝒯 = TwoLevel(2, 1, RepresentativePeriods(7, 8760, SimpleTimes(ops)), op_per_strat=8760.)
-    m, case, modeltype = per_dem_snk_case(; 𝒯, repr=true)
-    obj_3 = per_sink_tests(m, case; repr=true)
-
-    @test obj_1 ≈ obj_2 rtol=1e-4
-    @test obj_1 ≈ obj_3 rtol=1e-4
-end
-
-@testset "Constraint implementation - StratartPeriodDemandSink" begin
-    # Create a test set for testing the invariants
-    function strat_per_sink_test(m, case; repr=false, oscs=1)
-        set_optimizer(m, OPTIMIZER)
-        optimize!(m)
-
-        # Test optimal solution
-        general_tests(m)
-
-        # Extract the required values from the case and node
-        𝒯 = get_time_struct(case)
-        𝒯ᴵⁿᵛ = strategic_periods(𝒯)
-        t_inv = first(𝒯ᴵⁿᵛ)
-        snk = get_nodes(case)[2]
-        𝒯ᵖᵈ = EMF.periods(snk, 𝒯)
-
-        # Test the variable generation
-        @test length(m[:demand_sink_surplus][snk, :]) == 14 * oscs
-        @test length(m[:demand_sink_deficit][snk, :]) == 14 * oscs
-        @test length(m[:demand_sink_strat_surplus][snk, :]) == 2
-        @test length(m[:demand_sink_strat_deficit][snk, :]) == 2
-
-        # Tests for the capacity function
-        # EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, modeltype::EnergyModel)
-
-        # Adjust the variables based on the chosne time structure
-        dem = EMF.strategic_demand(snk,t_inv)/(365/7)
-        if repr
-            part_prod = RepresentativeProfile([2100, 1800, 1800, 1800, 0, 0, 0])
-            part_deficit = RepresentativeProfile([0, 0, 0, 0, 0.1*dem, 0, 0])
-            part_surplus = RepresentativeProfile([2100-0.25*dem, 0, 0, 0, 0, 0, 0])
-
-        else
-            part_prod = PartitionProfile([2100, 1800, 1800, 1800, 0, 0, 0])
-            part_deficit = PartitionProfile([0, 0, 0, 0, 0.1*dem, 0, 0])
-            part_surplus = PartitionProfile([2100-0.25*dem, 0, 0, 0, 0, 0, 0])
+        # Test the constructors with a number, a vector, and a time profile as period
+        # duration, with and without the field `data`
+        nodes = [
+            PeriodDemandSink(args_1..., 4, args_2...),
+            PeriodDemandSink(args_1..., 4, args_2..., ExtensionData[]),
+            PeriodDemandSink(args_1..., [4, 4, 4], args_2...),
+            PeriodDemandSink(args_1..., FixedProfile(4), args_2...),
+        ]
+        for n ∈ nodes
+            @test same_node(n, n_ref, 𝒯ᵖᵈ)
         end
 
-        # Test that the individual deficits and surpluses are correctly calculated
-        @test all(
-            value.(m[:sink_deficit][snk, t]) + value.(m[:cap_use][snk, t]) ≈
-            value.(m[:cap_inst][snk, t]) for t ∈ 𝒯,
-            atol = TEST_ATOL
+        # Test the legacy constructors with the period duration as integer and the period
+        # demand as vector in the previous positions, which log a warning
+        for data ∈ [(), (ExtensionData[],)]
+            n = @test_logs (:warn, r"discontinued") PeriodDemandSink(
+                "period demand",
+                4,
+                [12, 20, 30],
+                FixedProfile(6),
+                penalty,
+                input,
+                data...,
+            )
+            @test same_node(n, n_ref, 𝒯ᵖᵈ)
+        end
+    end
+
+    @testset "StratPeriodDemandSink" begin
+        # Create the reference node through the inner constructor
+        args_1 = ("strategic period demand", FixedProfile(6), FixedProfile(60))
+        args_2 = (
+            PartitionProfile([0.2, 0.3, 0.1]),
+            PartitionProfile([0.5, 0.6, 0.4]),
+            penalty,
+            input,
         )
-        # Test that the surplus is fixed to 0
-        @test all(is_fixed.(m[:sink_surplus][snk, t]) for t ∈ 𝒯)
-        @test all(value.(m[:sink_surplus][snk, t]) ≈ 0 for t ∈ 𝒯)
+        n_ref = StratPeriodDemandSink(args_1..., FixedProfile(4), args_2..., ExtensionData[])
 
-        # Test that the period balances are satisfied
-        # 7*24 corresponds to the total duration of all operational period within a strategic
-        # period 8760/(7*24) is correspondingly the number of repetitions of each operational
-        # period
-        fraction_parts = StrategicProfile([7*24 * (8760/(7*24)), 7*24 * (8760/(7*24))])
-        @test all(
-            value.(m[:demand_sink_deficit][snk, t_pd]) +
-            sum(value.(m[:cap_use][snk, t]) * duration(t) for t ∈ t_pd) ≳
-                EMF.period_demand_min(snk, t_pd) * EMF.strategic_demand(snk, t_inv) *
-                sum(duration(t) for t ∈ t_pd) / fraction_parts[t_inv]
-        for t_inv ∈ 𝒯ᴵⁿᵛ, t_pd ∈ EMF.periods(snk, t_inv))
-        @test all(
-            sum(value.(m[:cap_use][snk, t]) * duration(t) for t ∈ t_pd) ≲
-                value.(m[:demand_sink_surplus][snk, t_pd]) +
-                EMF.period_demand_max(snk, t_pd) * EMF.strategic_demand(snk, t_inv) *
-                fraction_parts[t_inv] / sum(duration(t) for t ∈ t_pd)
-        for t_inv ∈ 𝒯ᴵⁿᵛ, t_pd ∈ EMF.periods(snk, t_inv))
+        # Test the constructors with a number, a vector, and a time profile as period
+        # duration, with and without the field `data`
+        nodes = [
+            StratPeriodDemandSink(args_1..., 4, args_2...),
+            StratPeriodDemandSink(args_1..., 4, args_2..., ExtensionData[]),
+            StratPeriodDemandSink(args_1..., [4, 4, 4], args_2...),
+            StratPeriodDemandSink(args_1..., FixedProfile(4), args_2...),
+        ]
+        for n ∈ nodes
+            @test same_node(n, n_ref, 𝒯ᵖᵈ)
+        end
+    end
+end
 
-        # Test that the deficit is equal to specified profile
-        @test all(value.(m[:demand_sink_deficit][snk, t_pd]) ≈ part_deficit[t_pd] for t_pd ∈ 𝒯ᵖᵈ)
+# Test that the constraints of the period demand sinks are correctly implemented
+@testset "Constraint implementation" begin
+    # Declare the model type of the investment cases of both sinks
+    inv_modeltype = InvestmentModel(
+        Dict(co2 => FixedProfile(10)),
+        Dict(co2 => FixedProfile(0)),
+        co2,
+        0.0,
+    )
 
-        if oscs == 1
-            # Test that the surplus is equal to specified profile
-            @test all(value.(m[:demand_sink_surplus][snk, t_pd]) ≈ part_surplus[t_pd] for t_pd ∈ 𝒯ᵖᵈ)
+    @testset "PeriodDemandSink" begin
+        function per_dem_snk_standard_test(m, case)
+            # Extract the individual elements
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
 
-            # Test that demands are equal to the production profile
+            # Reassign the values of the variables
+            var_use = value.(m[:cap_use][n, :])
+            var_surplus = value.(m[:demand_sink_surplus][n, :])
+            var_deficit = value.(m[:demand_sink_deficit][n, :])
+
+            # Test that the demand period variables are created for all demand periods
+            # - EMB.variables_element(m, 𝒩ˢⁱⁿᵏ::Vector{<:AbstractPeriodDemandSink}, 𝒯::TimeStructure, ::EnergyModel)
+            pd_vars = [:demand_sink_surplus, :demand_sink_deficit]
+            @test all(length(m[var][n, :]) == length(𝒯ᵖᵈ) for var ∈ pd_vars)
+            @test all(lower_bound(m[var][n, t_pd]) == 0 for t_pd ∈ 𝒯ᵖᵈ for var ∈ pd_vars)
+
+            # Test that the operational deficit is the unused capacity and that the
+            # operational surplus is fixed to 0
+            # - EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
             @test all(
-                sum(value.(m[:cap_use][snk, t]) * duration(t) for t ∈ t_pd) ≈ part_prod[t_pd]
+                isapprox(
+                    var_use[t] + value(m[:sink_deficit][n, t]),
+                    value(m[:cap_inst][n, t]);
+                    atol = TEST_ATOL,
+                )
+            for t ∈ 𝒯)
+            @test all(is_fixed(m[:sink_surplus][n, t]) for t ∈ 𝒯)
+            @test all(value(m[:sink_surplus][n, t]) == 0 for t ∈ 𝒯)
+
+            # Test that the demand is balanced within each demand period
+            # - EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            @test all(
+                isapprox(
+                    var_deficit[t_pd] + sum(var_use[t] * duration(t) for t ∈ t_pd),
+                    var_surplus[t_pd] + EMF.period_demand(n, t_pd);
+                    atol = TEST_ATOL,
+                )
             for t_pd ∈ 𝒯ᵖᵈ)
+
+            # Test that the variable OPEX penalizes the demand period surplus and deficit
+            # scaled to the strategic period
+            # - EMB.constraints_opex_var(m, n::AbstractPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            pd_penalty(t_pd) =
+                var_surplus[t_pd] * surplus_penalty(n, t_pd) +
+                var_deficit[t_pd] * deficit_penalty(n, t_pd)
+            @test all(
+                isapprox(
+                    value(m[:opex_var][n, t_inv]),
+                    sum(
+                        pd_penalty(t_pd) * scale_op_sp(t_inv, first(t_pd)) /
+                        duration(first(t_pd))
+                    for t_pd ∈ EMF.periods(n, t_inv));
+                    atol = TEST_ATOL,
+                )
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
         end
 
-        # Test that the annual balance is satisfied and the penalties are as expected
-        @test all(
-            sum(value.(m[:cap_use][snk, t]) * scale_op_sp(t_inv, t) for t ∈ t_inv) +
-            value.(m[:demand_sink_strat_deficit][snk, t_inv]) ≈
-                value.(m[:demand_sink_strat_surplus][snk, t_inv]) + EMF.strategic_demand(snk, t_inv)
-        for t_inv ∈ 𝒯ᴵⁿᵛ)
-        @test all(value.(m[:demand_sink_strat_deficit][snk, t_inv]) ≈ 0 for t_inv ∈ 𝒯ᴵⁿᵛ)
-        @test all(value.(m[:demand_sink_strat_surplus][snk, t_inv]) ≈ 0 for t_inv ∈ 𝒯ᴵⁿᵛ)
+        # Create, optimize, and test the model through the standard tests
+        per_dem_snk_optimize =
+            (; kwargs...) ->
+                element_optimize(per_dem_snk_model, per_dem_snk_standard_test; kwargs...)
 
-        # Test the upper bound on the installed capacity and the value for the capacity
-        @test all(value.(m[:cap_use][snk, t]) ≲ value.(m[:cap_inst][snk, t]) for t ∈ 𝒯)
-        @test all(is_fixed.(m[:cap_inst][snk, t]) for t ∈ 𝒯)
-        @test all(value.(m[:cap_inst][snk, t]) ≈ capacity(snk, t) for t ∈ 𝒯)
+        @testset "Base case" begin
+            # Create and optimize the model with the default time structure
+            m, case, modeltype = per_dem_snk_optimize()
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
 
-        # Test that the fixed OPEX is set to 0
-        # - EMB.constraints_opex_fixed(m, n::Sink, 𝒯ᴵⁿᵛ, modeltype::EnergyModel)
-        @test all(is_fixed.(m[:opex_fixed][snk, t_inv]) for t_inv ∈ 𝒯ᴵⁿᵛ)
-        @test all(value.(m[:opex_fixed][snk, t_inv]) ≈ 0 for t_inv ∈ 𝒯ᴵⁿᵛ)
+            # Test the dispatch of the sink. The demand of each demand period is balanced in
+            # energy and served in its cheapest operational periods
+            # Sp1: The demand of 20 needs a rate of 4 in the 2 h period 4, the demand of 30
+            #      exceeds the capacity of 4 h * 6 = 24
+            # Sp2: The demand of 24 requires the full capacity
+            # - EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            @test EMF.number_of_periods(n, 𝒯) == 6
+            exp_val = StrategicProfile([
+                OperationalProfile([6, 6, 0, 4, 6, 6, 6, 6]),
+                OperationalProfile([6, 6, 6, 0, 6, 6, 6, 0]),
+            ])
+            @test all(
+                isapprox(value(m[:cap_use][n, t]), exp_val[t]; atol = TEST_ATOL)
+            for t ∈ 𝒯)
+            exp_val = StrategicProfile([
+                OperationalProfile([0, 0, 6, 2, 0, 0, 0, 0]),
+                OperationalProfile([0, 0, 0, 6, 0, 0, 0, 6]),
+            ])
+            @test all(
+                isapprox(value(m[:sink_deficit][n, t]), exp_val[t]; atol = TEST_ATOL)
+            for t ∈ 𝒯)
+            @test all(
+                isapprox(value(m[:demand_sink_surplus][n, t_pd]), 0; atol = TEST_ATOL)
+            for t_pd ∈ 𝒯ᵖᵈ)
+            exp_val = StrategicProfile([PartitionProfile([0, 0, 6]), PartitionProfile([0, 0, 0])])
+            @test all(
+                isapprox(value(m[:demand_sink_deficit][n, t_pd]), exp_val[t_pd]; atol = TEST_ATOL)
+            for t_pd ∈ 𝒯ᵖᵈ)
 
-        # Test that the variable OPEX is correctly calculated
-        # - EMB.constraints_opex_fixed(m, n::AbstractPeriodDemandSink, 𝒯ᴵⁿᵛ, modeltype::EnergyModel)
-        @test all(
-            value.(m[:opex_var][snk, t_inv]) ≈
-                value.(m[:demand_sink_strat_surplus][snk, t_inv]) * surplus_penalty(snk, t_inv) +
-                value.(m[:demand_sink_strat_deficit][snk, t_inv]) * deficit_penalty(snk, t_inv) +
-                sum(
-                    (
-                        value.(m[:demand_sink_surplus][snk, t_pd]) * surplus_penalty(snk, t_pd) +
-                        value.(m[:demand_sink_deficit][snk, t_pd]) * deficit_penalty(snk, t_pd)
-                    ) * scale_op_sp(t_inv, first(t_pd)) / duration(first(t_pd))
-                for t_pd ∈ EMF.periods(snk, t_inv)
+            # Test that the deficit is penalized with the strategic scaling factor of 2,
+            # not weighted by the duration of the first operational period
+            # - EMB.constraints_opex_var(m, n::AbstractPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            exp_val = StrategicProfile([6 * 100 * 2, 0])
+            @test all(
+                isapprox(value(m[:opex_var][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+        end
+
+        @testset "Rewarded surplus" begin
+            # Create and optimize the model with a reward for a surplus in the first demand
+            # period, which is allowed as the sum of the penalties remains non-negative
+            penalty = Dict(:surplus => PartitionProfile([-5, 0, 0]), :deficit => FixedProfile(100))
+            m, case, modeltype = per_dem_snk_optimize(; penalty)
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
+
+            # Test the surplus of the sink. The reward of 5 exceeds all prices of the first
+            # demand period, so it uses the full capacity of 24
+            # Sp1: Surplus of 24 - 12
+            # Sp2: No surplus, as the demand is 24
+            # - EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            exp_val = StrategicProfile([PartitionProfile([12, 0, 0]), PartitionProfile([0, 0, 0])])
+            @test all(
+                isapprox(value(m[:demand_sink_surplus][n, t_pd]), exp_val[t_pd]; atol = TEST_ATOL)
+            for t_pd ∈ 𝒯ᵖᵈ)
+
+            # Test that the reward reduces the penalty of the deficit
+            # - EMB.constraints_opex_var(m, n::AbstractPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            exp_val = StrategicProfile([(12 * (-5) + 6 * 100) * 2, 0])
+            @test all(
+                isapprox(value(m[:opex_var][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+        end
+
+        @testset "Operational scenarios and representative periods" begin
+            # Create and optimize the model with 2 operational scenarios and 2
+            # representative periods of 8 operational periods, in which the demands of the
+            # 2 demand periods differ between the containers
+            ops = SimpleTimes(8, 1)
+            oscs = OperationalScenarios(2, [ops, ops], [0.3, 0.7])
+            reps = RepresentativePeriods(2, 16, [0.3, 0.7], [ops, ops])
+            for (𝒯, prof) ∈ [
+                (TwoLevel(1, 1, oscs; op_per_strat = 16.0), ScenarioProfile),
+                (TwoLevel(1, 1, reps; op_per_strat = 16.0), RepresentativeProfile),
+            ]
+                per_dem = prof([PartitionProfile([12, 30]), PartitionProfile([24, 12])])
+                m, case, modeltype = per_dem_snk_optimize(; 𝒯, per_dem)
+                n = get_nodes(case)[2]
+                𝒯ᵖᵈ = EMF.periods(n, 𝒯)
+
+                # Test the dispatch of the sink. The demand periods restart in each
+                # container, so only the demand of 30 of the first container exceeds the
+                # capacity of 24
+                # - EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+                @test EMF.number_of_periods(n, 𝒯) == 4
+                exp_val = prof([
+                    OperationalProfile([6, 6, 0, 0, 6, 6, 6, 6]),
+                    OperationalProfile([6, 6, 6, 6, 6, 6, 0, 0]),
+                ])
+                @test all(
+                    isapprox(value(m[:cap_use][n, t]), exp_val[t]; atol = TEST_ATOL)
+                for t ∈ 𝒯)
+                exp_val = prof([PartitionProfile([0, 6]), PartitionProfile([0, 0])])
+                @test all(
+                    isapprox(
+                        value(m[:demand_sink_deficit][n, t_pd]),
+                        exp_val[t_pd];
+                        atol = TEST_ATOL,
+                    )
+                for t_pd ∈ 𝒯ᵖᵈ)
+            end
+        end
+
+        @testset "Investments" begin
+            # Create and optimize the model with investments in the capacity of the sink;
+            # one unit of capacity avoids a deficit of 4 (penalty 4 * 100 * 2 = 800) at a
+            # capex of 100
+            inv_data = SingleInvData(
+                FixedProfile(100),
+                FixedProfile(20),
+                ContinuousInvestment(FixedProfile(0), FixedProfile(20)),
             )
-        for t_inv ∈ 𝒯ᴵⁿᵛ)
-        @test all(
-            value.(m[:opex_var][snk, t_inv]) ≈
-                0 + 0 +
-                1e4 * 0.1 * EMF.strategic_demand(snk, t_inv)
-        for t_inv ∈ 𝒯ᴵⁿᵛ)
+            data = ExtensionData[inv_data]
+            m, case, modeltype = per_dem_snk_optimize(; data, modeltype = inv_modeltype)
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
 
-        return objective_value(m)
+            # Test the investment of 6 / 4 = 1.5 units in sp1, which avoids the deficit. The
+            # objective is the scaled cost of the source (2 * 296.5 in sp1, 2 * 163.5 in
+            # sp2) plus the capex of 150
+            # - EMB.constraints_capacity(m, n::AbstractPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            exp_val = StrategicProfile([1.5, 0])
+            @test all(
+                isapprox(value(m[:cap_add][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+            @test all(isapprox(value(m[:cap_inst][n, t]), 7.5; atol = TEST_ATOL) for t ∈ 𝒯)
+            exp_val = StrategicProfile([100 * 1.5, 0])
+            @test all(
+                isapprox(value(m[:cap_capex][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+            @test objective_value(m) ≈ -(593 + 327 + 150)
+        end
     end
 
-    # Create and optimize the model
-    type = StratPeriodDemandSink
-    ops = vcat([2, 2, 2], ones(14), [4])
-    𝒯 = TwoLevel(2, 1, SimpleTimes(repeat(ops, 7)), op_per_strat=8760.)
-    m, case, modeltype = per_dem_snk_case(; 𝒯, type)
-    obj_1 = strat_per_sink_test(m, case)
+    @testset "StratPeriodDemandSink" begin
+        function strat_per_dem_snk_standard_test(m, case)
+            # Extract the individual elements
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
 
-    𝒯 = TwoLevel(2, 1, OperationalScenarios(2, SimpleTimes(repeat(ops, 7))), op_per_strat=8760.)
-    m, case, modeltype = per_dem_snk_case(; 𝒯, type)
-    obj_2 = strat_per_sink_test(m, case; oscs=2)
+            # Reassign the values of the variables
+            var_use = value.(m[:cap_use][n, :])
+            var_surplus = value.(m[:demand_sink_surplus][n, :])
+            var_deficit = value.(m[:demand_sink_deficit][n, :])
+            var_surplus_strat = value.(m[:demand_sink_strat_surplus][n, :])
+            var_deficit_strat = value.(m[:demand_sink_strat_deficit][n, :])
 
-    𝒯 = TwoLevel(2, 1, RepresentativePeriods(7, 8760, SimpleTimes(ops)), op_per_strat=8760.)
-    m, case, modeltype = per_dem_snk_case(; 𝒯, type, repr=true)
-    obj_3 = strat_per_sink_test(m, case; repr=true)
+            # Test that the demand period variables are created for all demand periods
+            # - EMB.variables_element(m, 𝒩ˢⁱⁿᵏ::Vector{<:AbstractPeriodDemandSink}, 𝒯::TimeStructure, ::EnergyModel)
+            pd_vars = [:demand_sink_surplus, :demand_sink_deficit]
+            @test all(length(m[var][n, :]) == length(𝒯ᵖᵈ) for var ∈ pd_vars)
+            @test all(lower_bound(m[var][n, t_pd]) == 0 for t_pd ∈ 𝒯ᵖᵈ for var ∈ pd_vars)
 
-    @test obj_1 ≈ obj_2 rtol=1e-4
-    @test obj_1 ≈ obj_3 rtol=1e-4
+            # Test that the strategic variables are created for all strategic periods
+            # - EMB.variables_element(m, 𝒩ˢⁱⁿᵏ::Vector{<:StratPeriodDemandSink}, 𝒯::TimeStructure, ::EnergyModel)
+            strat_vars = [:demand_sink_strat_surplus, :demand_sink_strat_deficit]
+            @test all(length(m[var][n, :]) == length(𝒯ᴵⁿᵛ) for var ∈ strat_vars)
+            @test all(
+                lower_bound(m[var][n, t_inv]) == 0
+            for t_inv ∈ 𝒯ᴵⁿᵛ for var ∈ strat_vars)
+
+            # Test that the operational deficit is the unused capacity and that the
+            # operational surplus is fixed to 0
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            @test all(
+                isapprox(
+                    var_use[t] + value(m[:sink_deficit][n, t]),
+                    value(m[:cap_inst][n, t]);
+                    atol = TEST_ATOL,
+                )
+            for t ∈ 𝒯)
+            @test all(is_fixed(m[:sink_surplus][n, t]) for t ∈ 𝒯)
+            @test all(value(m[:sink_surplus][n, t]) == 0 for t ∈ 𝒯)
+
+            # Test that the demand of each demand period is within the bounds given by the
+            # fractions of the strategic demand scaled to the duration of the demand period
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            pd_demand(t_pd) = sum(var_use[t] * duration(t) for t ∈ t_pd)
+            pd_scale(t_inv, t_pd) =
+                EMF.strategic_demand(n, t_inv) /
+                (multiple(first(t_pd)) / duration_strat(t_inv))
+            @test all(
+                var_deficit[t_pd] + pd_demand(t_pd) ≳
+                    EMF.period_demand_min(n, t_pd) * pd_scale(t_inv, t_pd)
+            for t_inv ∈ 𝒯ᴵⁿᵛ for t_pd ∈ EMF.periods(n, t_inv))
+            @test all(
+                pd_demand(t_pd) ≲
+                    var_surplus[t_pd] +
+                    EMF.period_demand_max(n, t_pd) * pd_scale(t_inv, t_pd)
+            for t_inv ∈ 𝒯ᴵⁿᵛ for t_pd ∈ EMF.periods(n, t_inv))
+
+            # Test that the demand is balanced within each strategic period
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            @test all(
+                isapprox(
+                    var_deficit_strat[t_inv] +
+                        sum(var_use[t] * scale_op_sp(t_inv, t) for t ∈ t_inv),
+                    var_surplus_strat[t_inv] + EMF.strategic_demand(n, t_inv);
+                    atol = TEST_ATOL,
+                )
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+
+            # Test that the variable OPEX penalizes the strategic surplus and deficit
+            # directly and the demand period surplus and deficit scaled to the strategic
+            # period
+            # - EMB.constraints_opex_var(m, n::StratPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            pd_penalty(t_pd) =
+                var_surplus[t_pd] * surplus_penalty(n, t_pd) +
+                var_deficit[t_pd] * deficit_penalty(n, t_pd)
+            strat_penalty(t_inv) =
+                var_surplus_strat[t_inv] * surplus_penalty(n, t_inv) +
+                var_deficit_strat[t_inv] * deficit_penalty(n, t_inv)
+            @test all(
+                isapprox(
+                    value(m[:opex_var][n, t_inv]),
+                    strat_penalty(t_inv) + sum(
+                        pd_penalty(t_pd) * scale_op_sp(t_inv, first(t_pd)) /
+                        duration(first(t_pd))
+                    for t_pd ∈ EMF.periods(n, t_inv));
+                    atol = TEST_ATOL,
+                )
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+        end
+
+        # Create, optimize, and test the model through the standard tests
+        strat_per_dem_snk_optimize =
+            (; kwargs...) -> element_optimize(
+                strat_per_dem_snk_model,
+                strat_per_dem_snk_standard_test;
+                kwargs...,
+            )
+
+        @testset "Base case" begin
+            # Create and optimize the model with the default time structure
+            m, case, modeltype = strat_per_dem_snk_optimize()
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
+
+            # Test the dispatch of the sink. The energy usage of 30 (Sp1) and 40 (Sp2) is
+            # served in the cheapest operational periods within the energy bounds of the
+            # demand periods, so the 2 h periods deliver twice their rate
+            # Sp1: Binding maximum of 15 (period 3) and minimum of 3 (period 7)
+            # Sp2: Binding maximum of 20 (period 3) and minimum of 4 (period 7), remainder
+            #      of 4 in period 4
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            @test EMF.number_of_periods(n, 𝒯) == 6
+            exp_val = StrategicProfile([
+                OperationalProfile([6, 6, 1.5, 0, 6, 6, 1.5, 0]),
+                OperationalProfile([6, 6, 4, 2, 6, 6, 2, 0]),
+            ])
+            @test all(
+                isapprox(value(m[:cap_use][n, t]), exp_val[t]; atol = TEST_ATOL)
+            for t ∈ 𝒯)
+            exp_val = StrategicProfile([
+                OperationalProfile([0, 0, 4.5, 6, 0, 0, 4.5, 6]),
+                OperationalProfile([0, 0, 2, 4, 0, 0, 4, 6]),
+            ])
+            @test all(
+                isapprox(value(m[:sink_deficit][n, t]), exp_val[t]; atol = TEST_ATOL)
+            for t ∈ 𝒯)
+            pd_vars = [:demand_sink_surplus, :demand_sink_deficit]
+            @test all(
+                isapprox(value(m[var][n, t_pd]), 0; atol = TEST_ATOL)
+            for t_pd ∈ 𝒯ᵖᵈ for var ∈ pd_vars)
+            strat_vars = [:demand_sink_strat_surplus, :demand_sink_strat_deficit]
+            @test all(
+                isapprox(value(m[var][n, t_inv]), 0; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ for var ∈ strat_vars)
+
+            # Test that no penalty is incurred
+            # - EMB.constraints_opex_var(m, n::StratPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            @test all(
+                isapprox(value(m[:opex_var][n, t_inv]), 0; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+        end
+
+        @testset "Period deficit" begin
+            # Create and optimize the model with a minimum fraction of the first demand
+            # period that exceeds its capacity
+            per_min = PartitionProfile([0.9, 0.1, 0])
+            per_max = PartitionProfile([0.9, 0.6, 0.4])
+            m, case, modeltype = strat_per_dem_snk_optimize(; per_min, per_max)
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
+
+            # Test the dispatch of the sink. The minimum of the first demand period, 27 in
+            # Sp1 and 36 in Sp2, exceeds its capacity of 24, the remaining energy usage is
+            # served in the cheapest operational periods of the second demand period
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            exp_val = StrategicProfile([
+                OperationalProfile([6, 6, 6, 0, 6, 0, 0, 0]),
+                OperationalProfile([6, 6, 6, 2, 6, 6, 0, 0]),
+            ])
+            @test all(
+                isapprox(value(m[:cap_use][n, t]), exp_val[t]; atol = TEST_ATOL)
+            for t ∈ 𝒯)
+            exp_val = StrategicProfile([PartitionProfile([3, 0, 0]), PartitionProfile([12, 0, 0])])
+            @test all(
+                isapprox(value(m[:demand_sink_deficit][n, t_pd]), exp_val[t_pd]; atol = TEST_ATOL)
+            for t_pd ∈ 𝒯ᵖᵈ)
+
+            # Test that the demand period deficits are penalized with the strategic scaling
+            # factor of 2
+            # - EMB.constraints_opex_var(m, n::StratPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            exp_val = StrategicProfile([3 * 100 * 2, 12 * 100 * 2])
+            @test all(
+                isapprox(value(m[:opex_var][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+        end
+
+        @testset "Period surplus" begin
+            # Create and optimize the model with maximum fractions summing to less than 1,
+            # for which a warning is logged in the checks
+            per_max = PartitionProfile([0.3, 0.3, 0.3])
+            m, case, modeltype =
+                @test_logs (:warn, warn_max_sum) strat_per_dem_snk_optimize(; per_max)
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+            𝒯ᵖᵈ = EMF.periods(n, 𝒯)
+
+            # Test the dispatch of the sink. The maxima sum to 90 % of the energy usage. A
+            # surplus at a price of at most 4 plus the penalty of 2 is cheaper than the
+            # strategic deficit and than the third demand period above its minimum (price 7)
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            exp_val = StrategicProfile([
+                OperationalProfile([6, 6, 1.5, 0, 6, 6, 1.5, 0]),
+                OperationalProfile([6, 6, 6, 0, 6, 6, 2, 0]),
+            ])
+            @test all(
+                isapprox(value(m[:cap_use][n, t]), exp_val[t]; atol = TEST_ATOL)
+            for t ∈ 𝒯)
+            exp_val = StrategicProfile([PartitionProfile([6, 3, 0]), PartitionProfile([12, 0, 0])])
+            @test all(
+                isapprox(value(m[:demand_sink_surplus][n, t_pd]), exp_val[t_pd]; atol = TEST_ATOL)
+            for t_pd ∈ 𝒯ᵖᵈ)
+
+            # Test that the demand period surpluses are penalized with the strategic
+            # scaling factor of 2
+            # - EMB.constraints_opex_var(m, n::StratPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            exp_val = StrategicProfile([9 * 2 * 2, 12 * 2 * 2])
+            @test all(
+                isapprox(value(m[:opex_var][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+        end
+
+        @testset "Strategic deficit" begin
+            # Create and optimize the model with a strategic demand above the scaled
+            # capacity of 12 h * 6 * 2 = 144, for which a warning is logged in the checks
+            strat_demand = FixedProfile(150)
+            m, case, modeltype =
+                @test_logs (:warn, warn_capacity) strat_per_dem_snk_optimize(; strat_demand)
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+
+            # Test the dispatch of the sink. The full capacity leaves a strategic deficit of
+            # 150 - 144 and is within the bounds of 15-37.5, 22.5-45, and 7.5-30
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            @test all(isapprox(value(m[:cap_use][n, t]), 6; atol = TEST_ATOL) for t ∈ 𝒯)
+            @test all(
+                isapprox(value(m[:demand_sink_strat_deficit][n, t_inv]), 6; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+
+            # Test that the strategic deficit is penalized without scaling
+            # - EMB.constraints_opex_var(m, n::StratPeriodDemandSink, 𝒯ᴵⁿᵛ, ::EnergyModel)
+            @test all(
+                isapprox(value(m[:opex_var][n, t_inv]), 6 * 100; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+        end
+
+        @testset "Operational scenarios and representative periods" begin
+            # Create and optimize the model with 2 operational scenarios of probability
+            # 0.25 and 0.75 and 2 representative periods of share 0.25 and 0.75, each of 8
+            # operational periods, in which the last 2 operational periods are more
+            # expensive in the first scenario
+            ops = SimpleTimes(8, 1)
+            oscs = OperationalScenarios(2, [ops, ops], [0.25, 0.75])
+            reps = RepresentativePeriods(2, 16, [0.25, 0.75], [ops, ops])
+            price = ScenarioProfile([
+                OperationalProfile([1, 2, 4, 5, 1, 3, 8, 9]),
+                OperationalProfile([1, 2, 4, 5, 1, 3, 5, 7]),
+            ])
+            strat_demand = FixedProfile(60)
+            per_min = PartitionProfile([0.2, 0.3])
+            per_max = PartitionProfile([0.5, 0.6])
+            exp_val_oscs = ScenarioProfile([
+                OperationalProfile([6, 6, 3, 0, 6, 6, 0, 0]),
+                OperationalProfile([6, 6, 3, 0, 6, 6, 4, 0]),
+            ])
+            exp_val_reps = RepresentativeProfile([
+                OperationalProfile([6, 6, 6, 6, 6, 6, 6, 6]),
+                OperationalProfile([6, 6, 0, 0, 6, 6, 0, 0]),
+            ])
+            for (𝒯, kwargs, exp_val) ∈ [
+                (TwoLevel(1, 1, oscs; op_per_strat = 16.0), (; price), exp_val_oscs),
+                (TwoLevel(1, 1, reps; op_per_strat = 16.0), NamedTuple(), exp_val_reps),
+            ]
+                m, case, modeltype =
+                    strat_per_dem_snk_optimize(; 𝒯, kwargs..., strat_demand, per_min, per_max)
+                n = get_nodes(case)[2]
+
+                # Test the dispatch of the sink. A demand period is bounded by its fraction
+                # of the strategic demand, scaled to the strategic period by `multiple`
+                # Osc: Each scenario represents the whole strategic period, so it satisfies
+                #      the bounds of 6-15 and 9-18 on its own, independent of the
+                #      probability, while the balance holds in expectation. The second
+                #      scenario serves the remainder with period 7 (price 5), cheaper than
+                #      period 3 above its maximum (4 plus penalty 2): 0.25 * 27 + 0.75 * 31
+                # Rp:  The representative periods are parts of the strategic period, so the
+                #      bounds add up: 24-60 and 36-72 in the first (`multiple` of 0.5), 8-20
+                #      and 12-24 in the second (1.5), with minima that sum to the strategic
+                #      demand of 60. The first uses its full capacity and has a deficit of
+                #      12 in its second demand period, the second serves the remainder of 24
+                #      in its cheapest periods
+                # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+                @test all(
+                    isapprox(value(m[:cap_use][n, t]), exp_val[t]; atol = TEST_ATOL)
+                for t ∈ 𝒯)
+            end
+        end
+
+        @testset "Investments" begin
+            # Create and optimize the model with investments in the capacity of the sink
+            # and a strategic demand above the scaled capacity, for which the check warns as
+            # it ignores investments. One unit of capacity avoids a strategic deficit of
+            # 12 h * 2 = 24 (penalty 2400 per strategic period) at a capex of 400, while
+            # shifting energy from the expensive period 8 saves less than the capex
+            inv_data = SingleInvData(
+                FixedProfile(400),
+                FixedProfile(20),
+                ContinuousInvestment(FixedProfile(0), FixedProfile(20)),
+            )
+            data = ExtensionData[inv_data]
+            strat_demand = FixedProfile(150)
+            m, case, modeltype = @test_logs (:warn, warn_capacity) strat_per_dem_snk_optimize(;
+                strat_demand,
+                data,
+                modeltype = inv_modeltype,
+            )
+            n = get_nodes(case)[2]
+            𝒯 = get_time_struct(case)
+            𝒯ᴵⁿᵛ = strategic_periods(𝒯)
+
+            # Test the investment of 6 / 24 = 0.25 units in sp1, which avoids the deficit at
+            # full utilization. The objective is the scaled cost of the source (2 * 6.25 *
+            # 55 per strategic period, 55 being the duration-weighted sum of the prices)
+            # plus the capex of 100
+            # - EMB.constraints_capacity(m, n::StratPeriodDemandSink, 𝒯::TimeStructure, ::EnergyModel)
+            exp_val = StrategicProfile([0.25, 0])
+            @test all(
+                isapprox(value(m[:cap_add][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+            @test all(isapprox(value(m[:cap_inst][n, t]), 6.25; atol = TEST_ATOL) for t ∈ 𝒯)
+            exp_val = StrategicProfile([400 * 0.25, 0])
+            @test all(
+                isapprox(value(m[:cap_capex][n, t_inv]), exp_val[t_inv]; atol = TEST_ATOL)
+            for t_inv ∈ 𝒯ᴵⁿᵛ)
+            @test objective_value(m) ≈ -(2 * 687.5 + 100)
+        end
+    end
 end

@@ -38,4 +38,5 @@ EMB.check_link
 EMB.capacity
 EMB.inputs
 EMB.outputs
+EMB.link_data
 ```

@@ -157,6 +157,14 @@ A `CapacityCostLink` `l` has operating expenses.
 EMB.has_opex(l::CapacityCostLink) = true
 
 """
+    EMB.link_data(l::CapacityCostLink)
+
+Returns the [`ExtensionData`](@extref EnergyModelsBase.ExtensionData) array of capacity
+cost link `l`.
+"""
+EMB.link_data(l::CapacityCostLink) = l.data
+
+"""
     EMB.inputs(l::CapacityCostLink)
 
 Returns the input resources of a capacity cost link `l`, corresponding to its

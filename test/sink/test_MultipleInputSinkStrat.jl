@@ -354,3 +354,51 @@ end
         @test all(haskey(m[:sink_deficit_p], (snk_2, t, p)) == exp_val[p] for p ∈ [ng, h2])
     end
 end
+
+# Test that the `AbstractMultipleInputSinkStrat` nodes are read from and written to input
+# files
+@testset "Input processing" begin
+    @testset "Reading - $(nameof(snk_type))" for snk_type ∈ snk_types
+        case, modeltype = mul_in_strat_case(; snk_type)
+        case_data = EMInp.CaseData(get_time_struct(case), get_products(case), modeltype)
+
+        # Test that the node is created from the input data without a warning through the
+        # method for a `Sink`
+        # - EMInp.create_single_node(node_type::Type{<:Sink}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        # - EMInp._warn_type(::Type{BinaryMultipleInputSinkStrat}, ::Type{RefSink}, ::Any)
+        # - EMInp._warn_type(::Type{ContinuousMultipleInputSinkStrat}, ::Type{RefSink}, ::Any)
+        node_data = Dict(
+            "type" => string(nameof(snk_type)),
+            "capacity" => 8,
+            "penalty_surplus" => 4,
+            "penalty_deficit" => 12,
+            "input" => Dict("NG" => 1, "H₂" => 1.25),
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = @test_logs EMInp.create_single_node(node_type, "sink", args...)
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test all(getproperty(n, f) == getproperty(n_ref, f) for f ∈ fieldnames(typeof(n)))
+    end
+
+    @testset "Writing - $(nameof(snk_type))" for snk_type ∈ snk_types
+        # Test that the node is written to input files and read again
+        # - EMInp.input_map(node::Sink)
+        case, modeltype = mul_in_strat_case(; snk_type)
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_mul_in_strat")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_mul_in_strat"))
+        n = only(filter(n -> n.id == "sink", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test capacity(n) == capacity(n_ref)
+        @test surplus_penalty(n) == surplus_penalty(n_ref)
+        @test deficit_penalty(n) == deficit_penalty(n_ref)
+        @test issetequal(inputs(n), [ng, h2])
+        @test inputs(n, ng) == 1
+        @test inputs(n, h2) == 1.25
+        @test isempty(node_data(n))
+    end
+end

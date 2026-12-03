@@ -212,3 +212,56 @@ end
         for t ∈ 𝒯)
     end
 end
+
+# Test that a `PayAsProducedPPA` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = ppa_case()
+        𝒯 = get_time_struct(case)
+        case_data = EMInp.CaseData(𝒯, get_products(case), modeltype)
+
+        # Test that the node is created from the input data through the method of
+        # EnergyModelsRenewableProducers without a warning, as the extension suppresses the
+        # warning of its reader of `AbstractNonDisRES` subtypes
+        # - EMInp._warn_type(::Type{PayAsProducedPPA}, ::Type{NonDisRES}, ::Any)
+        # - EMInp.create_single_node(node_type::Type{<:AbstractNonDisRES}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        node_data = Dict(
+            "type" => "PayAsProducedPPA",
+            "capacity" => 5,
+            "profile" => Dict("type" => "operational", "values" => [0.2, 0.6, 0.8, 1, 0]),
+            "OPEX_variable" => [200, 5],
+            "OPEX_fixed" => 0,
+            "output" => Dict("Power" => 1),
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = @test_logs EMInp.create_single_node(node_type, "PPA", args...)
+        n_ref = get_nodes(case)[1]
+        @test typeof(n) == typeof(n_ref)
+        @test all(
+            getproperty(n, f) == getproperty(n_ref, f)
+        for f ∈ fieldnames(typeof(n)) if f ∉ [:profile, :opex_var])
+        @test all(EMR.profile(n, t) == EMR.profile(n_ref, t) for t ∈ 𝒯)
+        @test all(opex_var(n, t) == opex_var(n_ref, t) for t ∈ 𝒯)
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::AbstractNonDisRES)
+        case, modeltype = ppa_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_ppa")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_ppa"))
+        n = only(filter(n -> n.id == "PPA", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[1]
+        @test typeof(n) == typeof(n_ref)
+        @test capacity(n) == capacity(n_ref)
+        @test all(EMR.profile(n, t) == EMR.profile(n_ref, t) for t ∈ 𝒯)
+        @test all(opex_var(n, t) == opex_var(n_ref, t) for t ∈ 𝒯)
+        @test opex_fixed(n) == opex_fixed(n_ref)
+        @test outputs(n) == [power]
+        @test outputs(n, power) == 1
+        @test isempty(node_data(n))
+    end
+end

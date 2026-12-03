@@ -1,5 +1,11 @@
 # Release notes
 
+## Unversioned
+
+### `EnergyModelsInputs` extension
+
+* Added the extension `EMInpExt` for reading the types of the package from input files of `EnergyModelsInputs` and writing them (requires `EnergyModelsInputs` v0.9).
+
 ## Version 0.4.2 (2026-12-03)
 
 ### Tests

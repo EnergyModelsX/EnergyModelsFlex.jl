@@ -3,7 +3,7 @@ module EMInpExt
 using EnergyModelsBase
 using EnergyModelsFlex
 using EnergyModelsInputs
-using EnergyModelsInputs: AbstractCaseData, map_type, NODE_MAP
+using EnergyModelsInputs: AbstractCaseData, map_type, LINK_MAP, NODE_MAP
 using EnergyModelsInputs.OrderedCollections: OrderedDict
 using EnergyModelsRenewableProducers: NonDisRES
 using TimeStruct
@@ -12,7 +12,9 @@ const EMB = EnergyModelsBase
 const EMF = EnergyModelsFlex
 const EMInp = EnergyModelsInputs
 
+include(joinpath("add_functions", "link.jl"))
 include(joinpath("add_functions", "node.jl"))
+include(joinpath("create_input_functions", "link.jl"))
 include(joinpath("create_input_functions", "node.jl"))
 include("utils.jl")
 
@@ -34,6 +36,8 @@ function __init__()
     NODE_MAP["FlexibleOutput"] = FlexibleOutput
 
     NODE_MAP["StorageEfficiency"] = StorageEfficiency
+
+    LINK_MAP["CapacityCostLink"] = CapacityCostLink
 end
 
 end

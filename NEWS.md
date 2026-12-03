@@ -4,8 +4,8 @@
 
 ### `EnergyModelsInputs` extension
 
-* Added the extension `EMInpExt` for reading the types of the package from input files of `EnergyModelsInputs` and writing them (requires `EnergyModelsInputs` v0.9).
-* Period fields with a value for each period are given as a profile of the type `partition`, *e.g.*, `{type: partition, values: [24, 24, 48]}`, or as a CSV file.
+* Added the extension `EMInpExt` for reading all types except `ElectricBattery` from input files of `EnergyModelsInputs` and writing them (requires `EnergyModelsInputs` v0.9).
+* The period fields of the sinks and `capacity_price_periods` of `CapacityCostLink` with a value for each period are given as a profile of the type `partition`, *e.g.*, `{type: partition, values: [24, 24, 48]}`, or as a CSV file.
 
 ## Version 0.4.2 (2026-12-03)
 

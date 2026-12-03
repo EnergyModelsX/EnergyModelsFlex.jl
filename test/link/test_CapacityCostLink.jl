@@ -528,3 +528,62 @@ end
         @test objective_value(m) ≈ exp_obj atol = TEST_ATOL
     end
 end
+
+# Test that a `CapacityCostLink` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = ccl_case(; capacity_price = StrategicProfile([40, 10]))
+        𝒯 = get_time_struct(case)
+        case_data = EMInp.CaseData(𝒯, get_products(case), modeltype)
+        src_cheap, _, sink = get_nodes(case)
+        l_ref = get_links(case)[2]
+
+        # Test that the link is created from the input data with the id built from the ids
+        # of the connected nodes
+        # - EMInp.create_single_link(link_type::Type{CapacityCostLink}, from::EMB.Node, to::EMB.Node, link_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        link_data = Dict(
+            "type" => "CapacityCostLink",
+            "formulation" => "Linear",
+            "capacity" => 10,
+            "capacity_price" => [40, 10],
+            "capacity_price_periods" => 12,
+            "resource" => "Power",
+            "from" => "cheap source",
+            "to" => "sink",
+        )
+        link_type = EMInp.LINK_MAP[link_data["type"]]
+        args = (link_data, case_data, BaseStoryline(), modeltype)
+        l = EMInp.create_single_link(link_type, src_cheap, sink, args...)
+        @test typeof(l) == typeof(l_ref)
+        @test l.id == "cheap source-sink"
+        @test l.from == src_cheap
+        @test l.to == sink
+        @test capacity(l) == capacity(l_ref)
+        @test all(EMF.cap_price(l, t) == EMF.cap_price(l_ref, t) for t ∈ 𝒯)
+        @test EMF.period_duration(l) == EMF.period_duration(l_ref)
+        @test EMF.cap_resource(l) == power
+        @test isa(formulation(l), Linear)
+        @test isempty(EMB.link_data(l))
+    end
+
+    @testset "Writing" begin
+        # Test that the link is written to input files and read again, with the capacity
+        # price in a CSV file and the duration of the price periods as a number
+        # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::CapacityCostLink)
+        case, modeltype = ccl_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_ccl")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_ccl"))
+        l = only(filter(l -> isa(l, CapacityCostLink), get_links(case_inp)))
+        l_ref = get_links(case)[2]
+        @test l.from.id == "cheap source"
+        @test l.to.id == "sink"
+        @test capacity(l) == capacity(l_ref)
+        @test all(EMF.cap_price(l, t) == EMF.cap_price(l_ref, t) for t ∈ 𝒯)
+        @test EMF.period_duration(l) == EMF.period_duration(l_ref)
+        @test EMF.cap_resource(l) == power
+        @test isa(formulation(l), Linear)
+        @test isempty(EMB.link_data(l))
+    end
+end

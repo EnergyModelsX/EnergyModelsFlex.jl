@@ -1,6 +1,6 @@
 # Release notes
 
-## Unversioned
+## Version 0.4.2 (2026-12-03)
 
 ### Tests
 

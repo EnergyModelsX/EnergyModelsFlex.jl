@@ -57,6 +57,8 @@ These fields are:
 !!! note
     This node supports process emissions if emission data is included in the `data` field.
 
+The fields in input files are described in the Section *[Multiple input sinks](@ref how_to-inp-mul_in_sink)* of the page on input files.
+
 ## [Mathematical description](@id nodes-mul_in_sink_strat-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

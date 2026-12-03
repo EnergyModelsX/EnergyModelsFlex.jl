@@ -61,6 +61,8 @@ The standard fields are given as:
       The limit applies **relative to the total inflow**, not to the output or installed capacity.
       This makes it suitable for mix-based constraints, such as resource quota obligations.
 
+The fields in input files are described in the Section *[`LimitedFlexibleInput`](@ref how_to-inp-limitedflexibleinput)* of the page on input files.
+
 ## [Mathematical description](@id nodes-limitedflexibleinput-math)
 
 [`LimitedFlexibleInput`](@ref) nodes extend the standard [`NetworkNode`](@extref EnergyModelsBase nodes-network_node) constraint set by introducing resource-specific limits on the input mix.

@@ -70,6 +70,8 @@ The standard fields are given as:
   The resource **must** be included in the `input` dictionary.
   All values have to be non-negative.
 
+The fields in input files are described in the Section *[`ActivationCostNode`](@ref how_to-inp-activationcostnode)* of the page on input files.
+
 ## [Mathematical description](@id nodes-activationcostnode-math)
 
 [`ActivationCostNode`](@ref) introduces startup-aware constraints and binary control variables, alongside the standard flow and cost formulations of [`NetworkNode`](@extref EnergyModelsBase nodes-network_node)s.

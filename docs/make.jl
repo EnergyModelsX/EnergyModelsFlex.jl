@@ -31,6 +31,7 @@ links = InterLinks(
     "EnergyModelsBase" => "https://energymodelsx.github.io/EnergyModelsBase.jl/stable/",
     "EnergyModelsRenewableProducers" => "https://energymodelsx.github.io/EnergyModelsRenewableProducers.jl/stable/",
     "EnergyModelsInvestments" => "https://energymodelsx.github.io/EnergyModelsInvestments.jl/stable/",
+    "EnergyModelsInputs" => "https://energymodelsx.github.io/EnergyModelsInputs.jl/stable/",
 )
 
 makedocs(
@@ -39,7 +40,7 @@ makedocs(
     format = Documenter.HTML(
         prettyurls = get(ENV, "CI", "false") == "true",
         edit_link = "main",
-        assets = String[],
+        assets = ["assets/custom.css"],
         ansicolor = true,
     ),
     pages = [
@@ -79,6 +80,7 @@ makedocs(
         "How-to" => Any[
             "Contribute"=>"how-to/contribute.md",
             "Update models"=>"how-to/update-models.md",
+            "Use input files"=>"how-to/use_input_files.md",
         ],
         "Library" => Any[
             "Public"=>"library/public.md",

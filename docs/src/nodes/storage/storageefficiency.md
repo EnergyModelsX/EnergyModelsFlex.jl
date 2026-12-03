@@ -47,6 +47,8 @@ The fields of a [`StorageEfficiency`](@ref) are:
   !!! note "Constructor for `StorageEfficiency`"
       The field `data` is not required as we include a constructor when the value is excluded.
 
+The fields in input files are described in the Section *[`StorageEfficiency`](@ref how_to-inp-stor_eff)* of the page on input files.
+
 ## [Mathematical description](@id nodes-stor_eff-math)
 
 In the following mathematical equations, we use the names of the variables and functions used in the model.

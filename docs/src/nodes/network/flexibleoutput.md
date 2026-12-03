@@ -55,6 +55,8 @@ The standard fields of a [`FlexibleOutput`](@ref) node are given as:
       We plan to remove this necessity in the future.
       As it would most likely correspond to breaking changes, we have to be careful to avoid requiring major changes in other packages.
 
+The fields in input files are described in the Section *[`FlexibleOutput`](@ref how_to-inp-flexibleoutput)* of the page on input files.
+
 ## [Mathematical description](@id nodes-FlexibleOutput-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

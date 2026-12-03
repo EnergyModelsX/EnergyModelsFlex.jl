@@ -47,6 +47,8 @@ The fields of a [`LoadShiftingNode`](@ref) are:
 !!! warning "Investments"
     The node supports investments, but not several strategic periods with `load_shift_times` that are not aligned with them.
 
+The fields in input files are described in the Section *[`LoadShiftingNode`](@ref how_to-inp-loadshiftingnode)* of the page on input files.
+
 ## [Mathematical description](@id nodes-loadshiftingnode-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

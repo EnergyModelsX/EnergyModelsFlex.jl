@@ -85,6 +85,8 @@ The standard fields are given as:
 
 These fields are at the 3ʳᵈ and 4ᵗʰ position below the field `cap` as shown in [`PeriodDemandSink`](@ref).
 
+The fields in input files are described in the Section *[`PeriodDemandSink`](@ref how_to-inp-perioddemandsink)* of the page on input files.
+
 ## [Mathematical description](@id nodes-perioddemandsink-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

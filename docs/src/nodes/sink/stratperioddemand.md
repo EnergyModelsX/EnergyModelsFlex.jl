@@ -81,6 +81,8 @@ The standard fields are given as:
 
 These fields are at the 3ʳᵈ to 6ᵗʰ position below the field `cap` as shown in [`StratPeriodDemandSink`](@ref).
 
+The fields in input files are described in the Section *[`StratPeriodDemandSink`](@ref how_to-inp-stratperioddemandsink)* of the page on input files.
+
 ## [Mathematical description](@id nodes-stratperioddemandsink-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

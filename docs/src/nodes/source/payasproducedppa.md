@@ -44,6 +44,8 @@ The fields of a [`PayAsProducedPPA`](@ref) are:
   !!! note "Constructor for `PayAsProducedPPA`"
       The field `data` is not required as we include a constructor when the value is excluded.
 
+The fields in input files are described in the Section *[`PayAsProducedPPA`](@ref how_to-inp-payasproducedppa)* of the page on input files.
+
 ## [Mathematical description](@id nodes-payasproducedppa-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

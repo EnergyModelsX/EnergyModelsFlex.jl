@@ -19,6 +19,7 @@
 * New `check_node` methods for `ActivationCostNode`, `MultipleInputSink`, `BinaryMultipleInputSinkStrat`, and `ContinuousMultipleInputSinkStrat`.
 * Added or adjusted checks in the existing methods of `MinUpDownTimeNode`, `PeriodDemandSink`, `StratPeriodDemandSink`, `CapacityCostLink`, `LimitedFlexibleInput`, `Combustion`, `FlexibleOutput`, `StorageEfficiency`, and `LoadShiftingNode`.
 * Added a method of `link_data` for `CapacityCostLink`, so that its field `data` is used, *e.g.*, for investments.
+* Fixed the model creation of `MinUpDownTimeNode` for minimum times covered by a single operational period.
 
 ### Documentation
 

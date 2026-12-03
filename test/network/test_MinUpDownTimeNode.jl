@@ -300,6 +300,31 @@ end
         for t ∈ 𝒯)
     end
 
+    @testset "Minimum times covered by a single period" begin
+        # Create and optimize the model with minimum times of 1 h, which every operational
+        # period covers on its own
+        m, case, modeltype = min_up_down_optimize(; min_time_up = 1, min_time_down = 1)
+        n = get_nodes(case)[2]
+        sink = get_nodes(case)[3]
+        𝒯 = get_time_struct(case)
+
+        # Test the dispatch of the node. Without minimum times beyond the period itself, the
+        # node is on only in the periods with demand (sp1) and has no surplus
+        # - EMB.constraints_capacity(m, n::MinUpDownTimeNode, 𝒯::TimeStructure, ::EnergyModel)
+        exp_val = StrategicProfile([
+            OperationalProfile([0, 1, 0, 0, 1, 1, 0, 0]),
+            OperationalProfile([1, 0, 0, 0, 0, 0, 0, 1]),
+        ])
+        @test all(isapprox(value(m[:on_off][n, t]), exp_val[t]; atol = TEST_ATOL) for t ∈ 𝒯)
+        exp_val = StrategicProfile([
+            OperationalProfile([0, 0, 0, 0, 0, 0, 0, 0]),
+            OperationalProfile([0, 0, 0, 0, 0, 0, 0, 0]),
+        ])
+        @test all(
+            isapprox(value(m[:sink_surplus][sink, t]), exp_val[t]; atol = TEST_ATOL)
+        for t ∈ 𝒯)
+    end
+
     @testset "Non-uniform durations" begin
         # Create and optimize the model with varying durations of the operational periods
         # and minimum times of 3 h
@@ -423,17 +448,4 @@ end
         # minus the capex
         @test objective_value(m) ≈ objective_value(m_base) - 1e3 * 20
     end
-end
-
-# Test that the existing errors in the model creation of a `MinUpDownTimeNode` still occur
-# - EMB.constraints_capacity(m, n::MinUpDownTimeNode, 𝒯::TimeStructure, ::EnergyModel)
-@testset "Existing errors" begin
-    # FIXME: Minimum times that are covered by a single operational period result in an
-    #        empty sum in the minimum time constraints, so the model cannot be created
-    #        (`MethodError` in Julia 1.10, `ArgumentError` from Julia 1.11 on); Replace by a
-    #        case with expected values once fixed
-    @test_throws Union{ArgumentError, MethodError} min_up_down_model(;
-        min_time_up = 1,
-        min_time_down = 1,
-    )
 end

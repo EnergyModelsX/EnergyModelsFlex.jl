@@ -68,19 +68,24 @@ function EMB.constraints_capacity(
 
             @constraint(m, m[:onswitch][n, t] + m[:offswitch][n, t] <= 1)
 
-            @constraint(m, sum(m[:onswitch][n, circshift(ops, -i + M)[1:(M-1)]]) <= 1)
-            @constraint(
-                m,
-                m[:offswitch][n, t] <=
-                1 - sum(m[:onswitch][n, circshift(ops, -i + M)[1:(M-1)]])
-            )
+            # The window of a minimum time covered by a single period has no other period
+            if M > 1
+                @constraint(m, sum(m[:onswitch][n, circshift(ops, -i + M)[1:(M-1)]]) <= 1)
+                @constraint(
+                    m,
+                    m[:offswitch][n, t] <=
+                    1 - sum(m[:onswitch][n, circshift(ops, -i + M)[1:(M-1)]])
+                )
+            end
 
-            @constraint(m, sum(m[:offswitch][n, circshift(ops, -i + N)[1:(N-1)]]) <= 1)
-            @constraint(
-                m,
-                m[:onswitch][n, t] <=
-                1 - sum(m[:offswitch][n, circshift(ops, -i + N)[1:(N-1)]])
-            )
+            if N > 1
+                @constraint(m, sum(m[:offswitch][n, circshift(ops, -i + N)[1:(N-1)]]) <= 1)
+                @constraint(
+                    m,
+                    m[:onswitch][n, t] <=
+                    1 - sum(m[:offswitch][n, circshift(ops, -i + N)[1:(N-1)]])
+                )
+            end
 
             @constraint(m, m[:cap_use][n, t] <= m[:on_off][n, t] * max_cap)
             @constraint(m, m[:cap_use][n, t] >= m[:on_off][n, t] * min_cap)

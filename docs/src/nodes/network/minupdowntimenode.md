@@ -170,25 +170,25 @@ The function `constraints_capacity` receives a new method to handle the minimum 
 - **Minimum up time:**
 
   ```math
-  \sum_{\tau = t+1}^{t+M-1} \texttt{onswitch}[n, \tau] \leq 1
+  \sum_{\tau = t-M+1}^{t-1} \texttt{onswitch}[n, \tau] \leq 1
   ```
 
     and
 
   ```math
-  \texttt{offswitch}[n, t] \leq 1 - \sum_{\tau = t+1}^{t+M-1} \texttt{onswitch}[n, \tau]
+  \texttt{offswitch}[n, t] \leq 1 - \sum_{\tau = t-M+1}^{t-1} \texttt{onswitch}[n, \tau]
   ```
 
 - **Minimum down time:**
 
   ```math
-  \sum_{\tau = t+1}^{t+N-1} \texttt{offswitch}[n, \tau] \leq 1
+  \sum_{\tau = t-N+1}^{t-1} \texttt{offswitch}[n, \tau] \leq 1
   ```
 
   and
 
   ```math
-  \texttt{onswitch}[n, t] \leq 1 - \sum_{\tau = t+1}^{t+N-1} \texttt{offswitch}[n, \tau]
+  \texttt{onswitch}[n, t] \leq 1 - \sum_{\tau = t-N+1}^{t-1} \texttt{offswitch}[n, \tau]
   ```
 
 - **Capacity conditional on on/off status:**

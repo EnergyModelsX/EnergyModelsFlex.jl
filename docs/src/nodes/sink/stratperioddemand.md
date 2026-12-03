@@ -68,6 +68,7 @@ The standard fields are given as:
   The length of this time profile should match the number of demand periods (*e.g.*, days) in the time structure.\
   They cannot be specified as `OperationalProfile`.
   A warning is printed if either the sum of `period_min` is larger than 1 (guaranteeing a deficit penalty introduction) or if the sum of `period_max` is smaller than 1 (guaranteeing a surplus penalty introduction).
+  The sums are calculated over all demand periods of a strategic period, that is of all representative periods, and are weighted with the probability of the operational scenarios.
   A warning is also printed if the minimum energy of a demand period exceeds the energy that the capacity can deliver within the demand period and the field `data` contains no investment data (guaranteeing a deficit penalty introduction).
 
 !!! tip "Profiles for `period_min` and `period_max`"
@@ -191,6 +192,23 @@ where ``t_{pd}`` is the demand period consisting of a set of operational periods
 !!! note "`multiple` and `duration_strat`"
     The division by ``multiple(first(t_{pd}))/duration\_strat(t_{inv})`` is introduced for scaling the strategic demand to duration 1 of an operational period.
     The function [`scale_op_sp(t_inv, t)`](@extref EnergyModelsBase.scale_op_sp) cannot be used here as it includes as well the probability.
+
+    Each demand period receives its fraction of the strategic demand, scaled to the strategic period through ``multiple(first(t_{pd}))/duration\_strat(t_{inv})``.
+    The function `multiple` excludes the probability of an operational scenario, but includes the share of a representative period.
+
+    - Each operational scenario represents the whole period it belongs to, that is the strategic period or, if nested, its representative period.
+      It hence has to satisfy the bounds of its demand periods on its own, independent of its probability, while the strategic balance holds in expectation.
+    - The representative periods are parts of the strategic period.
+      The demand periods of all representative periods together form the demand periods of the strategic period, so that their fractions add up over the representative periods.
+
+    The examples assume `strat_demand = FixedProfile(60)`, `period_min = PartitionProfile([0.2, 0.3])`, `period_max = PartitionProfile([0.5, 0.6])`, and `op_per_strat = 16.0`.
+    Each operational scenario or representative period is a `SimpleTimes(8, 1)` with two demand periods of 4 h.
+
+    - With `OperationalScenarios` (probabilities 0.25 and 0.75), `multiple` is 2 in both scenarios.
+      The bounds of the two demand periods are 6 to 15 and 9 to 18 in every scenario.
+    - With `RepresentativePeriods` (shares 0.25 and 0.75), `multiple` is 0.5 and 1.5.
+      The bounds are 24 to 60 and 36 to 72 in the first and 8 to 20 and 12 to 24 in the second representative period.
+      Weighted with `multiple`, the minimum bounds add up to the strategic demand of 60.
 
 As a consequence, `constraints_opex_var` requires as well a new method as we consider the deficit within a strategic period and penalize violation of the period demand bounds:
 

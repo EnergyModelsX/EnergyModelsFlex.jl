@@ -63,10 +63,11 @@ The standard fields are given as:
 
 - **`activation_time::Real`**:\
   Duration of activation effect (currently used to inform activation logic in customized formulations).
-  This field is currently not utilized.
+  This field is not used in the constraints.
 - **`activation_consumption::Dict{<:Resource,<:Real}`**:\
-  Required consumption of the input resources when the node switches on.
-  Note that the value is the absolute required value and the resource **must** be included in the `input` dictionary.
+  Required consumption rate of the input resources in the operational period in which the node switches on.
+  The consumed energy at a switch-on is hence `activation_consumption * duration(t)`.
+  The resource **must** be included in the `input` dictionary.
   All values have to be non-negative.
 
 ## [Mathematical description](@id nodes-activationcostnode-math)
@@ -182,7 +183,7 @@ activation\_consumption(n, p) \times \texttt{onswitch}[n, t]
 This models additional startup consumption, *e.g.*, diesel or gas during ignition or ramp-up.
 
 !!! note "Activation logic"
-    The field `activation_time` is not directly included in the constraint equations above but can be used in more advanced formulations where startup effects extend beyond a single time step.
+    The field `activation_time` is currently not used in the constraints, but it can be used in more advanced formulations where startup effects extend beyond a single time step.
 
 !!! warning "Binary complexity"
     Similar to [`MinUpDownTimeNode`](@ref), this node is a **mixed-integer** formulation and increases the complexity of the optimization model.

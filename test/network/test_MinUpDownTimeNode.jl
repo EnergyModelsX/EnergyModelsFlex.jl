@@ -95,10 +95,11 @@ end
     @test_throws AssertionError min_up_down_model(; load_min = 10, load_max = 5)
 
     # FIXME: Non-positive minimum times are not caught by the checks, so the model creation
-    #        fails with an empty sum in the minimum time constraints. Replace by
-    #        `@test_throws AssertionError` once a check is implemented
-    @test_throws ArgumentError min_up_down_model(; min_time_up = 0)
-    @test_throws ArgumentError min_up_down_model(; min_time_down = 0)
+    #        fails with an empty sum in the minimum time constraints (`MethodError` in Julia
+    #        1.10, `ArgumentError` from Julia 1.11 on). Replace by an `AssertionError` test
+    #        once a check is implemented
+    @test_throws Union{ArgumentError, MethodError} min_up_down_model(; min_time_up = 0)
+    @test_throws Union{ArgumentError, MethodError} min_up_down_model(; min_time_down = 0)
 
     # FIXME: Minimum times longer than the operational periods of a strategic period (8 h)
     #        are not caught by the checks, so the model creation fails when selecting the
@@ -434,7 +435,11 @@ end
 # - EMB.constraints_capacity(m, n::MinUpDownTimeNode, 𝒯::TimeStructure, ::EnergyModel)
 @testset "Existing errors" begin
     # FIXME: Minimum times that are covered by a single operational period result in an
-    #        empty sum in the minimum time constraints, so the model cannot be created;
-    #        Replace by a case with expected values once fixed
-    @test_throws ArgumentError min_up_down_model(; min_time_up = 1, min_time_down = 1)
+    #        empty sum in the minimum time constraints, so the model cannot be created
+    #        (`MethodError` in Julia 1.10, `ArgumentError` from Julia 1.11 on); Replace by a
+    #        case with expected values once fixed
+    @test_throws Union{ArgumentError, MethodError} min_up_down_model(;
+        min_time_up = 1,
+        min_time_down = 1,
+    )
 end

@@ -20,6 +20,9 @@ function __init__()
     NODE_MAP["PayAsProducedPPA"] = PayAsProducedPPA
     NODE_MAP["InflexibleSource"] = InflexibleSource
 
+    NODE_MAP["PeriodDemandSink"] = PeriodDemandSink
+    NODE_MAP["StratPeriodDemandSink"] = StratPeriodDemandSink
+    NODE_MAP["LoadShiftingNode"] = LoadShiftingNode
     NODE_MAP["MultipleInputSink"] = MultipleInputSink
     NODE_MAP["BinaryMultipleInputSinkStrat"] = BinaryMultipleInputSinkStrat
     NODE_MAP["ContinuousMultipleInputSinkStrat"] = ContinuousMultipleInputSinkStrat

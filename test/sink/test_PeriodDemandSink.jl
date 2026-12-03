@@ -1046,3 +1046,159 @@ end
         end
     end
 end
+
+# Test that the period demand sinks are read from and written to input files
+@testset "Input processing" begin
+    @testset "PeriodDemandSink" begin
+        @testset "Reading" begin
+            per_dem = PartitionProfile([12, 20, 30])
+            case, modeltype = per_dem_snk_case(; per_dem)
+            𝒯 = get_time_struct(case)
+            case_data = EMInp.CaseData(𝒯, get_products(case), modeltype)
+
+            # Test that the node is created from the input data with the period demand
+            # given as dictionary
+            # - EMInp.create_single_node(node_type::Type{PeriodDemandSink}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+            node_data = Dict(
+                "type" => "PeriodDemandSink",
+                "capacity" => 6,
+                "period_duration" => 4,
+                "period_demand" => Dict("type" => "partition", "values" => [12, 20, 30]),
+                "penalty_surplus" => 2,
+                "penalty_deficit" => 100,
+                "input" => Dict("Power" => 1),
+            )
+            node_type = EMInp.NODE_MAP[node_data["type"]]
+            args = (node_data, case_data, BaseStoryline(), modeltype)
+            n = EMInp.create_single_node(node_type, "period demand", args...)
+            n_ref = get_nodes(case)[2]
+            @test typeof(n) == typeof(n_ref)
+            @test all(
+                getproperty(n, f) == getproperty(n_ref, f)
+            for f ∈ fieldnames(typeof(n)) if f ≠ :period_demand)
+            @test typeof(EMF.period_demand(n)) == typeof(per_dem)
+            @test all(
+                EMF.period_demand(n, t_pd) == EMF.period_demand(n_ref, t_pd)
+            for t_pd ∈ EMF.periods(n_ref, 𝒯))
+        end
+
+        @testset "Writing" begin
+            # Test that the node is written to input files and read again with the period
+            # duration as `StrategicProfile`
+            # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::PeriodDemandSink)
+            per_dur =
+                StrategicProfile([PartitionProfile([4, 4, 4]), PartitionProfile([4, 8])])
+            case, modeltype = per_dem_snk_case(; per_dur)
+            𝒯 = get_time_struct(case)
+            dir_write = mktempdir()
+            create_input_files(
+                case,
+                modeltype,
+                dir_write;
+                casename = "case_per_dem",
+                profile_threshold = 3,
+            )
+            case_inp, _ =
+                setup_case(dir_write, OperationalModel, 𝒯, BaseCase("case_per_dem"))
+            n = only(filter(n -> n.id == "period demand", get_nodes(case_inp)))
+            n_ref = get_nodes(case)[2]
+            𝒯ᵖᵈ = EMF.periods(n_ref, 𝒯)
+            @test typeof(n) == typeof(n_ref)
+            @test capacity(n) == capacity(n_ref)
+            @test typeof(EMF.period_duration(n)) == typeof(EMF.period_duration(n_ref))
+            @test all(
+                EMF.period_duration(n, t_pd) == EMF.period_duration(n_ref, t_pd)
+            for t_pd ∈ 𝒯ᵖᵈ)
+            @test typeof(EMF.period_demand(n)) == typeof(EMF.period_demand(n_ref))
+            @test all(
+                EMF.period_demand(n, t_pd) == EMF.period_demand(n_ref, t_pd)
+            for t_pd ∈ 𝒯ᵖᵈ)
+            @test surplus_penalty(n) == surplus_penalty(n_ref)
+            @test deficit_penalty(n) == deficit_penalty(n_ref)
+            @test inputs(n) == [power]
+            @test inputs(n, power) == 1
+            @test isempty(node_data(n))
+        end
+    end
+
+    @testset "StratPeriodDemandSink" begin
+        @testset "Reading" begin
+            case, modeltype = strat_per_dem_snk_case()
+            𝒯 = get_time_struct(case)
+            case_data = EMInp.CaseData(𝒯, get_products(case), modeltype)
+
+            # Test that the node is created from the input data with the strategic demand as
+            # `StrategicProfile` and the period fields as `PartitionProfile`s
+            # - EMInp.create_single_node(node_type::Type{StratPeriodDemandSink}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+            node_data = Dict(
+                "type" => "StratPeriodDemandSink",
+                "capacity" => 6,
+                "demand_strategic" => [60, 80],
+                "period_duration" => 4,
+                "period_demand_minimum" =>
+                    Dict("type" => "partition", "values" => [0.2, 0.3, 0.1]),
+                "period_demand_maximum" =>
+                    Dict("type" => "partition", "values" => [0.5, 0.6, 0.4]),
+                "penalty_surplus" => 2,
+                "penalty_deficit" => 100,
+                "input" => Dict("Power" => 1),
+            )
+            node_type = EMInp.NODE_MAP[node_data["type"]]
+            args = (node_data, case_data, BaseStoryline(), modeltype)
+            n = EMInp.create_single_node(node_type, "strategic period demand", args...)
+            n_ref = get_nodes(case)[2]
+            𝒯ᵖᵈ = EMF.periods(n_ref, 𝒯)
+            fields_prof = [:strat_demand, :period_min, :period_max]
+            @test typeof(n) == typeof(n_ref)
+            @test all(
+                getproperty(n, f) == getproperty(n_ref, f)
+            for f ∈ fieldnames(typeof(n)) if f ∉ fields_prof)
+            @test all(
+                typeof(getproperty(n, f)) == typeof(getproperty(n_ref, f))
+            for f ∈ fields_prof)
+            @test all(
+                EMF.strategic_demand(n, t_inv) == EMF.strategic_demand(n_ref, t_inv)
+            for t_inv ∈ strategic_periods(𝒯))
+            @test all(
+                EMF.period_demand_min(n, t_pd) == EMF.period_demand_min(n_ref, t_pd)
+            for t_pd ∈ 𝒯ᵖᵈ)
+            @test all(
+                EMF.period_demand_max(n, t_pd) == EMF.period_demand_max(n_ref, t_pd)
+            for t_pd ∈ 𝒯ᵖᵈ)
+        end
+
+        @testset "Writing" begin
+            # Test that the node is written to input files and read again
+            # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::StratPeriodDemandSink)
+            case, modeltype = strat_per_dem_snk_case()
+            𝒯 = get_time_struct(case)
+            dir_write = mktempdir()
+            create_input_files(case, modeltype, dir_write; casename = "case_strat_per_dem")
+            case_inp, _ =
+                setup_case(dir_write, OperationalModel, 𝒯, BaseCase("case_strat_per_dem"))
+            n = only(filter(n -> n.id == "strategic period demand", get_nodes(case_inp)))
+            n_ref = get_nodes(case)[2]
+            𝒯ᵖᵈ = EMF.periods(n_ref, 𝒯)
+            @test typeof(n) == typeof(n_ref)
+            @test capacity(n) == capacity(n_ref)
+            @test typeof(EMF.strategic_demand(n)) == typeof(EMF.strategic_demand(n_ref))
+            @test all(
+                EMF.strategic_demand(n, t_inv) == EMF.strategic_demand(n_ref, t_inv)
+            for t_inv ∈ strategic_periods(𝒯))
+            @test EMF.period_duration(n) == EMF.period_duration(n_ref)
+            @test typeof(EMF.period_demand_min(n)) == typeof(EMF.period_demand_min(n_ref))
+            @test all(
+                EMF.period_demand_min(n, t_pd) == EMF.period_demand_min(n_ref, t_pd)
+            for t_pd ∈ 𝒯ᵖᵈ)
+            @test typeof(EMF.period_demand_max(n)) == typeof(EMF.period_demand_max(n_ref))
+            @test all(
+                EMF.period_demand_max(n, t_pd) == EMF.period_demand_max(n_ref, t_pd)
+            for t_pd ∈ 𝒯ᵖᵈ)
+            @test surplus_penalty(n) == surplus_penalty(n_ref)
+            @test deficit_penalty(n) == deficit_penalty(n_ref)
+            @test inputs(n) == [power]
+            @test inputs(n, power) == 1
+            @test isempty(node_data(n))
+        end
+    end
+end

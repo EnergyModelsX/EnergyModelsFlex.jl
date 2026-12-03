@@ -15,3 +15,20 @@ function EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::Combustion
     map["resource_limits"] = x -> x.limit
     map["resource_heat"] = EMF.heat_resource
 end
+function EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::PeriodDemandSink)
+    map["period_duration"] = EMF.period_duration
+    map["period_demand"] = EMF.period_demand
+end
+function EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::StratPeriodDemandSink)
+    map["demand_strategic"] = EMF.strategic_demand
+    map["period_duration"] = EMF.period_duration
+    map["period_demand_minimum"] = EMF.period_demand_min
+    map["period_demand_maximum"] = EMF.period_demand_max
+end
+function EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::LoadShiftingNode)
+    map["load_shift_times"] = x -> x.load_shift_times
+    map["load_shifts_per_period"] = x -> x.load_shifts_per_period
+    map["load_shift_duration"] = x -> x.load_shift_duration
+    map["load_shift_magnitude"] = x -> x.load_shift_magnitude
+    map["load_shift_times_per_period"] = x -> x.load_shift_times_per_period
+end

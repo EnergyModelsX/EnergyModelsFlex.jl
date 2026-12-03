@@ -449,3 +449,65 @@ end
         @test termination_status(m) == MOI.INFEASIBLE
     end
 end
+
+# Test that a `LoadShiftingNode` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = load_shift_case()
+        𝒯 = get_time_struct(case)
+        case_data = EMInp.CaseData(𝒯, get_products(case), modeltype)
+
+        # Test that the node is created from the input data
+        # - EMInp.create_single_node(node_type::Type{LoadShiftingNode}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        node_data = Dict(
+            "type" => "LoadShiftingNode",
+            "capacity" => Dict(
+                "type" => "operational",
+                "values" => [
+                    25, 25, 25, 15, 15, 15, 15, 15, 15, 15, 15, 15, 35, 35, 35, 15, 15, 15,
+                ],
+            ),
+            "penalty_surplus" => 100,
+            "penalty_deficit" => 1000,
+            "input" => Dict("Power" => 1),
+            "load_shift_times" => [1, 4, 7, 10, 13, 16],
+            "load_shifts_per_period" => 2,
+            "load_shift_duration" => 3,
+            "load_shift_magnitude" => 10,
+            "load_shift_times_per_period" => 3,
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = EMInp.create_single_node(node_type, "load shift", args...)
+        n_ref = get_nodes(case)[2]
+        @test typeof(n) == typeof(n_ref)
+        @test all(
+            getproperty(n, f) == getproperty(n_ref, f)
+        for f ∈ fieldnames(typeof(n)) if f ≠ :cap)
+        @test all(capacity(n, t) == capacity(n_ref, t) for t ∈ 𝒯)
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::LoadShiftingNode)
+        case, modeltype = load_shift_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_load_shift")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_load_shift"))
+        n = only(filter(n -> n.id == "load shift", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[2]
+        @test typeof(n) == typeof(n_ref)
+        @test all(capacity(n, t) == capacity(n_ref, t) for t ∈ 𝒯)
+        @test surplus_penalty(n) == surplus_penalty(n_ref)
+        @test deficit_penalty(n) == deficit_penalty(n_ref)
+        @test inputs(n) == [power]
+        @test inputs(n, power) == 1
+        @test n.load_shift_times == [1, 4, 7, 10, 13, 16]
+        @test n.load_shifts_per_period == 2
+        @test n.load_shift_duration == 3
+        @test n.load_shift_magnitude == 10
+        @test n.load_shift_times_per_period == 3
+        @test isempty(node_data(n))
+    end
+end

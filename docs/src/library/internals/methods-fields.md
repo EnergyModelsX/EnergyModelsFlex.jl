@@ -24,6 +24,13 @@ EMF.period_demand_min
 EMF.period_demand_max
 ```
 
+## [`MinUpDownTimeNode` node](@id lib-int-met_field-MinUpDownTimeNode)
+
+```@docs
+EMF.min_time_up
+EMF.min_time_down
+```
+
 ## [`ActivationCostNode` node](@id lib-int-met_field-ActivationCostNode)
 
 ```@docs

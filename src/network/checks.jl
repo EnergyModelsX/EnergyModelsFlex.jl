@@ -43,7 +43,7 @@ function EMB.check_node(
     # The minimum times must be positive and fit into every strategic period
     @assert_or_log(
         all(
-            0 < n.min_time_up ≤ sum(duration(t) for t ∈ t_inv)
+            0 < min_time_up(n) ≤ sum(duration(t) for t ∈ t_inv)
         for t_inv ∈ strategic_periods(𝒯)),
         "The field `min_time_up` must be greater than zero and not larger than the " *
         "total duration of the operational periods of a strategic period."
@@ -51,7 +51,7 @@ function EMB.check_node(
 
     @assert_or_log(
         all(
-            0 < n.min_time_down ≤ sum(duration(t) for t ∈ t_inv)
+            0 < min_time_down(n) ≤ sum(duration(t) for t ∈ t_inv)
         for t_inv ∈ strategic_periods(𝒯)),
         "The field `min_time_down` must be greater than zero and not larger than the " *
         "total duration of the operational periods of a strategic period."

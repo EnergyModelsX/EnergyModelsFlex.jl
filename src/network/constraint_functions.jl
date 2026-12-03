@@ -29,8 +29,8 @@ function EMB.constraints_capacity(
     for t_inv ∈ 𝒯ᴵⁿᵛ
         ops = collect(t_inv) # array of all operational periods
 
-        N_h = n.min_time_down # min down time in the time unit used in the case
-        M_h = n.min_time_up
+        N_h = min_time_down(n) # min down time in the time unit used in the case
+        M_h = min_time_up(n)
         durations = [duration(t) for t ∈ t_inv]
 
         N_arr = zeros(length(t_inv))

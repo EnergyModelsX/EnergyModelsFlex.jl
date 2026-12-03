@@ -76,6 +76,22 @@ function MinUpDownTimeNode(
 end
 
 """
+    min_time_up(n::MinUpDownTimeNode)
+
+Returns the minimum up time of `MinUpDownTimeNode` `n`, given in the time unit of the
+operational periods.
+"""
+min_time_up(n::MinUpDownTimeNode) = n.min_time_up
+
+"""
+    min_time_down(n::MinUpDownTimeNode)
+
+Returns the minimum down time of `MinUpDownTimeNode` `n`, given in the time unit of the
+operational periods.
+"""
+min_time_down(n::MinUpDownTimeNode) = n.min_time_down
+
+"""
     struct ActivationCostNode <: UnitCommitmentNode
 
 `ActivationCostNode` is a specialized [`NetworkNode`](@extref EnergyModelsBase

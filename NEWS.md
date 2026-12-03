@@ -12,6 +12,7 @@
 
 ### Minor updates
 
+* Added the accessors `min_time_up` and `min_time_down` of `MinUpDownTimeNode`.
 * Clean-up of the package.
 
 ### Bug fixes

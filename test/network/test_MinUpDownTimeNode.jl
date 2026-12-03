@@ -145,6 +145,10 @@ end
         @test outputs(line) == [product]
         @test outputs(line, product) == 1
         @test node_data(line) == ExtensionData[]
+
+        # Functions of EnergyModelsFlex
+        @test EMF.min_time_up(line) == 2
+        @test EMF.min_time_down(line) == 2
     end
 end
 
@@ -234,10 +238,10 @@ end
         # on and off for at least the minimum down time after switching off
         # - EMB.constraints_capacity(m, n::MinUpDownTimeNode, 𝒯::TimeStructure, ::EnergyModel)
         @test all(
-            state_duration(var_on_off, t_inv, i) ≳ n.min_time_up
+            state_duration(var_on_off, t_inv, i) ≳ EMF.min_time_up(n)
         for t_inv ∈ 𝒯ᴵⁿᵛ for (i, t) ∈ enumerate(t_inv) if var_onswitch[t] > 0.5)
         @test all(
-            state_duration(var_on_off, t_inv, i) ≳ n.min_time_down
+            state_duration(var_on_off, t_inv, i) ≳ EMF.min_time_down(n)
         for t_inv ∈ 𝒯ᴵⁿᵛ for (i, t) ∈ enumerate(t_inv) if var_offswitch[t] > 0.5)
     end
 

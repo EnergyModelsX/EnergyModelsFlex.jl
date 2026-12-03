@@ -3,7 +3,7 @@ module EMInpExt
 using EnergyModelsBase
 using EnergyModelsFlex
 using EnergyModelsInputs
-using EnergyModelsInputs: AbstractCaseData, NODE_MAP
+using EnergyModelsInputs: AbstractCaseData, map_type, NODE_MAP
 using EnergyModelsInputs.OrderedCollections: OrderedDict
 using EnergyModelsRenewableProducers: NonDisRES
 using TimeStruct
@@ -32,6 +32,8 @@ function __init__()
     NODE_MAP["LimitedFlexibleInput"] = LimitedFlexibleInput
     NODE_MAP["Combustion"] = Combustion
     NODE_MAP["FlexibleOutput"] = FlexibleOutput
+
+    NODE_MAP["StorageEfficiency"] = StorageEfficiency
 end
 
 end

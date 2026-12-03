@@ -38,7 +38,7 @@ The fields of a [`StorageEfficiency`](@ref) are:
       The conversion factors behave differently.
       For any resource other than the stored [`Resource`](@extref EnergyModelsBase.Resource), it corresponds to a value relative to the flow of the stored [`Resource`](@extref EnergyModelsBase.Resource).
       For the stored [`Resource`](@extref EnergyModelsBase.Resource), it corresponds to the fraction of the flow into the node that is charged or the fraction of the loss in storage level that is flowing out of the node.
-      This implies that values smaller than 1 must be used although this is not checked.
+      This implies that values larger than 0 and not larger than 1 must be used.
 
       The constraints are explained *[below](@ref nodes-stor_eff-math-con-stand)*.
 - **`data::Vector{<:ExtensionData}`**:\

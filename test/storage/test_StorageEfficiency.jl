@@ -16,6 +16,7 @@ the sink has a deficit caused by the discharge efficiency.
 function stor_eff_case(;
     𝒯 = TwoLevel(2, 1, SimpleTimes([2, 1, 1, 2, 1]); op_per_strat = 7.0),
     level = StorCapOpex(FixedProfile(5), FixedProfile(0), FixedProfile(0)),
+    input = Dict(power => 0.94, aux => 0.05),
     output = Dict(power => 0.96),
     modeltype = OperationalModel(
         Dict(co2 => FixedProfile(100)),
@@ -47,7 +48,7 @@ function stor_eff_case(;
             StorCapOpex(FixedProfile(2), FixedProfile(0), FixedProfile(0)),
             level,
             power,
-            Dict(power => 0.94, aux => 0.05),
+            input,
             output,
         ),
         RefSink(
@@ -90,6 +91,14 @@ end
 
     # Test that the dictionary `output` can only include the stored resource
     @test_throws AssertionError stor_eff_model(; output = Dict(power => 0.96, aux => 0.02))
+
+    # Test that the charge efficiency is positive and not larger than 1
+    @test_throws AssertionError stor_eff_model(; input = Dict(power => 0, aux => 0.05))
+    @test_throws AssertionError stor_eff_model(; input = Dict(power => 1.1, aux => 0.05))
+
+    # Test that the discharge efficiency is positive and not larger than 1
+    @test_throws AssertionError stor_eff_model(; output = Dict(power => 0))
+    @test_throws AssertionError stor_eff_model(; output = Dict(power => 1.1))
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

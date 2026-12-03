@@ -103,11 +103,8 @@ end
     # Test that the capacity price is non-negative in all strategic periods
     @test_throws AssertionError ccl_model(; capacity_price = StrategicProfile([10, -10]))
 
-    # FIXME: The price periods are calculated before the profile of the period duration is
-    #        checked, so an `OperationalProfile` fails with the indexing error of
-    #        `TimeStruct`. Replace by `@test_throws AssertionError` once the check order
-    #        is changed
-    @test_throws ErrorException ccl_model(; cap_per_dur = OperationalProfile(fill(12, 8)))
+    # Test that the period duration can be indexed by a price period
+    @test_throws AssertionError ccl_model(; cap_per_dur = OperationalProfile(fill(12, 8)))
 
     # Test that the operational time structure can be partitioned by `period_duration`
     # (24 h cannot be partitioned into price periods of 16 h)

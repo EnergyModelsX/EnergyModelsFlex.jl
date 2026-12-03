@@ -69,7 +69,7 @@ function ppa_model(; kwargs...)
 end
 
 # Test that the fields of a `PayAsProducedPPA` are correctly checked
-# - EMB.check_node_default(n::Source, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
+# - EMB.check_node_default(n::AbstractNonDisRES, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
 @testset "Check functions" begin
     # Set the global to true to suppress the error message
     EMB.TEST_ENV = true
@@ -77,12 +77,10 @@ end
     # Test that the default checks are called through a negative capacity
     @test_throws AssertionError ppa_model(; cap = FixedProfile(-5))
 
-    # FIXME: The profile is not checked, as `EnergyModelsRenewableProducers` defines
-    #        `check_node` for `NonDisRES` only and the node falls back to the default checks
-    #        of a `Source`, so the model is created. Replace by `@test_throws AssertionError`
-    #        once the check is implemented
-    @test isa(ppa_model(; profile = FixedProfile(1.5))[1], Model)
-    @test isa(ppa_model(; profile = FixedProfile(-0.2))[1], Model)
+    # Test that the profile is in the range [0, 1] through the check of
+    # `EnergyModelsRenewableProducers`
+    @test_throws AssertionError ppa_model(; profile = FixedProfile(1.5))
+    @test_throws AssertionError ppa_model(; profile = FixedProfile(-0.2))
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

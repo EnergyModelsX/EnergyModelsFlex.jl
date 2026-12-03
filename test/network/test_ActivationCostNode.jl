@@ -85,14 +85,13 @@ function act_cost_node_model(; kwargs...)
     return m, case, modeltype
 end
 
-# Test that the fields of an `ActivationCostNode` are correctly checked through the default
-# checks of a `NetworkNode`
-# - EMB.check_node_default(n::NetworkNode, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
+# Test that the fields of an `ActivationCostNode` are correctly checked
+# - EMB.check_node(n::ActivationCostNode, 𝒯::TimeStructure, modeltype::EnergyModel, check_timeprofiles::Bool)
 @testset "Check functions" begin
     # Set the global to true to suppress the error message
     EMB.TEST_ENV = true
 
-    # Create the investment data and model for testing the acceptance of investment data
+    # Create the investment data and model for testing the rejection of investment data
     inv_data = SingleInvData(
         FixedProfile(10),
         FixedProfile(30),
@@ -108,20 +107,15 @@ end
     # Test that the default checks are called through a negative capacity
     @test_throws AssertionError act_cost_node_model(; cap = FixedProfile(-20))
 
-    # FIXME: A negative activation consumption is not caught by the checks, so the model is
-    #        created. Replace by `@test_throws AssertionError` once the check is implemented
-    @test isa(act_cost_node_model(; activation_consumption = Dict(power => -10))[1], Model)
+    # Test that the activation consumption is non-negative
+    @test_throws AssertionError act_cost_node_model(; activation_consumption = Dict(power => -10))
 
-    # FIXME: Resources of the activation consumption that are not inputs are not caught by
-    #        the checks, so the model is created and the resources are ignored. Replace by
-    #        `@test_throws AssertionError` once the check is implemented
-    @test isa(act_cost_node_model(; activation_consumption = Dict(co2 => 10))[1], Model)
+    # Test that the resources of the activation consumption are inputs
+    @test_throws AssertionError act_cost_node_model(; activation_consumption = Dict(co2 => 10))
 
-    # FIXME: Investment data is not checked although the documentation excludes it, so
-    #        the model is created. Replace by `@test_throws AssertionError` once the
-    #        check is implemented
+    # Test that investment data is rejected
     data = ExtensionData[inv_data]
-    @test isa(act_cost_node_model(; data, modeltype = inv_modeltype)[1], Model)
+    @test_throws AssertionError act_cost_node_model(; data, modeltype = inv_modeltype)
 
     # Set the global to false to allow for error messages again
     EMB.TEST_ENV = false

@@ -35,7 +35,7 @@ These fields are:
   The field `id` is only used for providing a name to the node.
 - **`cap::TimeProfile`**:\
   The installed capacity corresponds to the nominal demand of the node.\
-  If the node should contain investments through the application of [`EnergyModelsInvestments`](https://energymodelsx.github.io/EnergyModelsInvestments.jl/), it is important to note that you can only use `FixedProfile` or `StrategicProfile` for the capacity, but not `RepresentativeProfile` or `OperationalProfile`.
+  As the node does not allow for investments, the capacity is not an investment decision, so that all types of `TimeProfile` can be used.
   In addition, all values have to be non-negative.
 - **`penalty::Dict{Symbol,<:TimeProfile}`**:\
   The penalty dictionary is used for providing penalties for soft constraints to allow for both over and under delivering the demand.\
@@ -43,10 +43,11 @@ These fields are:
   In addition, it is crucial that the sum of both values is larger than 0 to avoid an unconstrained model.
 - **`input::Dict{<:Resource,<:Real}`**:\
   The field `input` includes [`Resource`](@extref EnergyModelsBase.Resource)s with their corresponding conversion factors as dictionaries.\
-  All values have to be non-negative.
+  All values have to be positive.
 - **`data::Vector{<:ExtensionData}`**:\
   An entry for providing additional data to the model.
-  In the current version, it is used for both providing `EmissionsData` and additional investment data when [`EnergyModelsInvestments`](https://energymodelsx.github.io/EnergyModelsInvestments.jl/) is used.
+  In the current version, it is used for providing `EmissionsData`.
+  Investment data (`InvestmentData`) is not allowed and is rejected by the checks.
   !!! note "Included constructor"
       The field `data` is not required as we include a constructor when the value is excluded.
   !!! danger "Using `CaptureData`"

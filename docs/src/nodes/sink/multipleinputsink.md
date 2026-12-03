@@ -21,7 +21,7 @@ The fields of a [`MultipleInputSink`](@ref) node are given as:
   In addition, it is crucial that the sum of both values is larger than 0 to avoid an unconstrained model.
 - **`input::Dict{<:Resource,<:Real}`**:\
   The field `input` includes [`Resource`](@extref EnergyModelsBase.Resource)s with their corresponding conversion factors as dictionaries.\
-  All values have to be non-negative.
+  All values have to be positive.
 - **`data::Vector{<:ExtensionData}`**:\
   An entry for providing additional data to the model.
   In the current version, it is used for both providing `EmissionsData` and additional investment data when [`EnergyModelsInvestments`](https://energymodelsx.github.io/EnergyModelsInvestments.jl/) is used.

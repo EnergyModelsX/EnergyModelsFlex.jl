@@ -68,6 +68,7 @@ The standard fields are given as:
   The length of this time profile should match the number of demand periods (*e.g.*, days) in the time structure.\
   They cannot be specified as `OperationalProfile`.
   A warning is printed if either the sum of `period_min` is larger than 1 (guaranteeing a deficit penalty introduction) or if the sum of `period_max` is smaller than 1 (guaranteeing a surplus penalty introduction).
+  A warning is also printed if the minimum energy of a demand period exceeds the energy that the capacity can deliver within the demand period and the field `data` contains no investment data (guaranteeing a deficit penalty introduction).
 
 !!! tip "Profiles for `period_min` and `period_max`"
     It is best to utilize the [`PartitionProfile`](@extref TimeStruct.PartitionProfile) type if the fractions are varying in the individual demand periods.

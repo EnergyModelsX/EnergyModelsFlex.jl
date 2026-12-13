@@ -344,3 +344,59 @@ end
         for t ∈ 𝒯)
     end
 end
+
+# Test that a `Combustion` node is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = combustion_case()
+        case_data = EMInp.CaseData(get_time_struct(case), get_products(case), modeltype)
+
+        # Test that the node is created from the input data
+        # - EMInp.create_single_node(node_type::Type{Combustion}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        node_data = Dict(
+            "type" => "Combustion",
+            "capacity" => 8,
+            "OPEX_variable" => 0,
+            "OPEX_fixed" => 0,
+            "resource_limits" => Dict("NG" => 1.0, "H₂" => 0.3),
+            "resource_heat" => "Residual heat",
+            "input" => Dict("NG" => 1 / 0.6, "H₂" => 1 / 0.55),
+            "output" => Dict("Power" => 0.95, "Residual heat" => 0.5),
+            "additional_data" => ["EmissionsData"],
+            "emissions_type" => "EmissionsEnergy",
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = EMInp.create_single_node(node_type, "combustion", args...)
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test all(getproperty(n, f) == getproperty(n_ref, f) for f ∈ fieldnames(typeof(n)))
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::Combustion)
+        case, modeltype = combustion_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_combustion")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_combustion"))
+        n = only(filter(n -> n.id == "combustion", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test capacity(n) == capacity(n_ref)
+        @test opex_var(n) == opex_var(n_ref)
+        @test opex_fixed(n) == opex_fixed(n_ref)
+        @test issetequal(EMF.limits(n), [ng, h2])
+        @test EMF.limits(n, ng) == 1.0
+        @test EMF.limits(n, h2) == 0.3
+        @test EMF.heat_resource(n) == heat
+        @test issetequal(inputs(n), [ng, h2])
+        @test inputs(n, ng) == 1 / 0.6
+        @test inputs(n, h2) == 1 / 0.55
+        @test issetequal(outputs(n), [power, heat])
+        @test outputs(n, power) == 0.95
+        @test outputs(n, heat) == 0.5
+        @test node_data(n) == [EmissionsEnergy()]
+    end
+end

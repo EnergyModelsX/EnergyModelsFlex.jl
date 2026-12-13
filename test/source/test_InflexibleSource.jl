@@ -221,3 +221,52 @@ end
         @test objective_value(m) ≈ objective_value(m_base) - 10 * 8
     end
 end
+
+# Test that an `InflexibleSource` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = inflex_src_case(; cap = OperationalProfile([8, 5, 7, 11, 6]))
+        𝒯 = get_time_struct(case)
+        case_data = EMInp.CaseData(𝒯, get_products(case), modeltype)
+
+        # Test that the node is created from the input data without a warning through the
+        # method for a `Source`
+        # - EMInp.create_single_node(node_type::Type{<:Source}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        # - EMInp._warn_type(::Type{InflexibleSource}, ::Type{RefSource}, ::Any)
+        node_data = Dict(
+            "type" => "InflexibleSource",
+            "capacity" => Dict("type" => "operational", "values" => [8, 5, 7, 11, 6]),
+            "OPEX_variable" => 2,
+            "OPEX_fixed" => 10,
+            "output" => Dict("Power" => 1),
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = @test_logs EMInp.create_single_node(node_type, "source", args...)
+        n_ref = get_nodes(case)[1]
+        @test typeof(n) == typeof(n_ref)
+        @test all(
+            getproperty(n, f) == getproperty(n_ref, f)
+        for f ∈ fieldnames(typeof(n)) if f ≠ :cap)
+        @test all(capacity(n, t) == capacity(n_ref, t) for t ∈ 𝒯)
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.input_map(node::EMB.Node)
+        case, modeltype = inflex_src_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_inflex_src")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_inflex_src"))
+        n = only(filter(n -> n.id == "source", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[1]
+        @test typeof(n) == typeof(n_ref)
+        @test all(capacity(n, t) == capacity(n_ref, t) for t ∈ 𝒯)
+        @test opex_var(n) == opex_var(n_ref)
+        @test opex_fixed(n) == opex_fixed(n_ref)
+        @test outputs(n) == [power]
+        @test outputs(n, power) == 1
+        @test isempty(node_data(n))
+    end
+end

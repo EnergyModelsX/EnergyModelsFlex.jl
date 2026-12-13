@@ -123,6 +123,8 @@ The following additional fields are included for [`CapacityCostLink`](@ref) link
   !!! note "Constructor for `CapacityCostLink`"
       The field `data` is not required as we include constructors when the value is excluded.
 
+The fields in input files are described in the Section *[`CapacityCostLink`](@ref how_to-inp-capacitycostlink)* of the page on input files.
+
 ## [Mathematical description](@id links-CapacityCostLink-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

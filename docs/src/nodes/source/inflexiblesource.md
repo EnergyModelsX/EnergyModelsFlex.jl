@@ -48,6 +48,8 @@ The [`InflexibleSource`](@ref) has the same standard fields as the [`RefSource`]
       We plan to remove this necessity in the future.
       As it would most likely correspond to breaking changes, we have to be careful to avoid requiring major changes in other packages.
 
+The fields in input files are described in the Section *[`InflexibleSource`](@ref how_to-inp-inflexiblesource)* of the page on input files.
+
 ## [Mathematical description](@id nodes-inflexiblesource-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

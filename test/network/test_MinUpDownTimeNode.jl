@@ -453,3 +453,57 @@ end
         @test objective_value(m) ≈ objective_value(m_base) - 1e3 * 20
     end
 end
+
+# Test that a `MinUpDownTimeNode` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = min_up_down_case()
+        case_data = EMInp.CaseData(get_time_struct(case), get_products(case), modeltype)
+
+        # Test that the node is created from the input data
+        # - EMInp.create_single_node(node_type::Type{MinUpDownTimeNode}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        node_data = Dict(
+            "type" => "MinUpDownTimeNode",
+            "capacity" => 20,
+            "OPEX_variable" => 0,
+            "OPEX_fixed" => 0,
+            "input" => Dict("Power" => 1),
+            "output" => Dict("Product" => 1),
+            "minimum_time_up" => 2,
+            "minimum_time_down" => 2,
+            "load_minimum" => 10,
+            "load_maximum" => 20,
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = EMInp.create_single_node(node_type, "production line", args...)
+        n_ref = get_nodes(case)[2]
+        @test typeof(n) == typeof(n_ref)
+        @test all(getproperty(n, f) == getproperty(n_ref, f) for f ∈ fieldnames(typeof(n)))
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::MinUpDownTimeNode)
+        case, modeltype = min_up_down_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_min_up_down")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_min_up_down"))
+        n = only(filter(n -> n.id == "production line", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[2]
+        @test typeof(n) == typeof(n_ref)
+        @test capacity(n) == capacity(n_ref)
+        @test opex_var(n) == opex_var(n_ref)
+        @test opex_fixed(n) == opex_fixed(n_ref)
+        @test inputs(n) == [power]
+        @test inputs(n, power) == 1
+        @test outputs(n) == [product]
+        @test outputs(n, product) == 1
+        @test EMF.min_time_up(n) == 2
+        @test EMF.min_time_down(n) == 2
+        @test n.load_min == 10
+        @test n.load_max == 20
+        @test isempty(node_data(n))
+    end
+end

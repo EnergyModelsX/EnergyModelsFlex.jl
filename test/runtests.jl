@@ -1,4 +1,5 @@
 using EnergyModelsBase
+using EnergyModelsInputs
 using EnergyModelsInvestments
 using EnergyModelsRenewableProducers
 using EnergyModelsFlex
@@ -11,6 +12,7 @@ using Logging
 const EMB = EnergyModelsBase
 const EMF = EnergyModelsFlex
 const EMI = EnergyModelsInvestments
+const EMInp = EnergyModelsInputs
 const EMR = EnergyModelsRenewableProducers
 const TS = TimeStruct
 

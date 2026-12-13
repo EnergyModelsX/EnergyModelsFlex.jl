@@ -1,5 +1,12 @@
 # Release notes
 
+## Version 0.4.3 (2026-12-13)
+
+### `EnergyModelsInputs` extension
+
+* Added the extension `EMInpExt` for reading all types from input files of `EnergyModelsInputs` and writing them (requires `EnergyModelsInputs` v0.9).
+* Users who created their own methods for reading or writing types of `EnergyModelsFlex` should check them, as they overwrite the methods of the extension.
+
 ## Version 0.4.2 (2026-12-03)
 
 ### Tests

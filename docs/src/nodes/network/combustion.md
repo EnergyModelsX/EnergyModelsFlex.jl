@@ -69,6 +69,8 @@ The standard fields are given as:
       It is essential that the resource defined in `heat_res` is also included in the `output` dictionary.
       If not, the residual balance constraint will not be well-formed and the model may fail.
 
+The fields in input files are described in the Section *[`Combustion`](@ref how_to-inp-combustion)* of the page on input files.
+
 ## [Mathematical description](@id nodes-combustion-math)
 
 The [`Combustion`](@ref) node enforces a mass/energy balance including residual energy loss.

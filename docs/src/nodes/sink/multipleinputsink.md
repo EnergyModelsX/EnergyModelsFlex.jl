@@ -31,6 +31,8 @@ The fields of a [`MultipleInputSink`](@ref) node are given as:
       As a `Sink` node does not have any output, it is not possible to utilize [`CaptureData`](@extref EnergyModelsBase.CaptureData).
       If you still plan to specify it, you will receive an error in the model building.
 
+The fields in input files are described in the Section *[Multiple input sinks](@ref how_to-inp-mul_in_sink)* of the page on input files.
+
 ## [Mathematical description](@id nodes-mul_in_sink-math)
 
 In the following mathematical equations, we use the name for variables and functions used in the model.

@@ -248,3 +248,53 @@ end
         for t ∈ 𝒯, n_snk ∈ 𝒩ˢⁱⁿᵏ)
     end
 end
+
+# Test that a `FlexibleOutput` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = flex_out_case()
+        𝒯 = get_time_struct(case)
+        case_data = EMInp.CaseData(𝒯, get_products(case), modeltype)
+
+        # Test that the node is created from the input data without a warning through the
+        # method for a `NetworkNode`
+        # - EMInp.create_single_node(node_type::Type{<:NetworkNode}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        # - EMInp._warn_type(::Type{FlexibleOutput}, ::Type{RefNetworkNode}, ::Any)
+        node_data = Dict(
+            "type" => "FlexibleOutput",
+            "capacity" => 10,
+            "OPEX_variable" => 1,
+            "OPEX_fixed" => 0,
+            "input" => Dict("NG" => 1),
+            "output" => Dict("Product 1" => 1, "Product 2" => 0.5),
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = @test_logs EMInp.create_single_node(node_type, "factory", args...)
+        n_ref = get_nodes(case)[2]
+        @test typeof(n) == typeof(n_ref)
+        @test all(getproperty(n, f) == getproperty(n_ref, f) for f ∈ fieldnames(typeof(n)))
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.input_map(node::EMB.Node)
+        case, modeltype = flex_out_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_flex_out")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_flex_out"))
+        n = only(filter(n -> n.id == "factory", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[2]
+        @test typeof(n) == typeof(n_ref)
+        @test capacity(n) == capacity(n_ref)
+        @test opex_var(n) == opex_var(n_ref)
+        @test opex_fixed(n) == opex_fixed(n_ref)
+        @test inputs(n) == [ng]
+        @test inputs(n, ng) == 1
+        @test issetequal(outputs(n), [prod1, prod2])
+        @test outputs(n, prod1) == 1
+        @test outputs(n, prod2) == 0.5
+        @test isempty(node_data(n))
+    end
+end

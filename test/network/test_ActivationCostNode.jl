@@ -394,3 +394,54 @@ end
         end
     end
 end
+
+# Test that an `ActivationCostNode` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = act_cost_node_case()
+        case_data = EMInp.CaseData(get_time_struct(case), get_products(case), modeltype)
+
+        # Test that the node is created from the input data
+        # - EMInp.create_single_node(node_type::Type{ActivationCostNode}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        node_data = Dict(
+            "type" => "ActivationCostNode",
+            "capacity" => 20,
+            "OPEX_variable" => 10,
+            "OPEX_fixed" => 2,
+            "input" => Dict("Power" => 0.1, "H₂" => 1.1),
+            "output" => Dict("H₂" => 1),
+            "activation_time" => 1,
+            "activation_consumption" => Dict("Power" => 10),
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = EMInp.create_single_node(node_type, "act_cost_node", args...)
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test all(getproperty(n, f) == getproperty(n_ref, f) for f ∈ fieldnames(typeof(n)))
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files and read again
+        # - EMInp.add_additional_fields!(map::OrderedDict{String,Any}, ::ActivationCostNode)
+        case, modeltype = act_cost_node_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_act_cost")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_act_cost"))
+        n = only(filter(n -> n.id == "act_cost_node", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test capacity(n) == capacity(n_ref)
+        @test opex_var(n) == opex_var(n_ref)
+        @test opex_fixed(n) == opex_fixed(n_ref)
+        @test issetequal(inputs(n), [power, h2])
+        @test inputs(n, power) == 0.1
+        @test inputs(n, h2) == 1.1
+        @test outputs(n) == [h2]
+        @test outputs(n, h2) == 1
+        @test n.activation_time == 1
+        @test EMF.activation_consumption(n) == Dict(power => 10)
+        @test isempty(node_data(n))
+    end
+end

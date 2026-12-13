@@ -275,3 +275,60 @@ end
         for t ∈ 𝒯)
     end
 end
+
+# Test that a `StorageEfficiency` is read from and written to input files
+@testset "Input processing" begin
+    @testset "Reading" begin
+        case, modeltype = stor_eff_case()
+        case_data = EMInp.CaseData(get_time_struct(case), get_products(case), modeltype)
+
+        # Test that the node is created from the input data without a warning through the
+        # method for a `Storage`
+        # - EMInp.create_single_node(node_type::Type{<:Storage{T} where T}, id, node_data::Dict, case_data::AbstractCaseData, storyline::AbstractStoryline, modeltype::EnergyModel)
+        # - EMInp._warn_type(::Type{StorageEfficiency}, ::Type{RefStorage}, ::Any)
+        node_data = Dict(
+            "type" => "StorageEfficiency",
+            "storage_behavior" => "CyclicStrategic",
+            "charge_parameters_type" => "StorCapOpex",
+            "charge_capacity" => 2,
+            "charge_OPEX_variable" => 0,
+            "charge_OPEX_fixed" => 0,
+            "level_parameters_type" => "StorCapOpex",
+            "level_capacity" => 5,
+            "level_OPEX_variable" => 0,
+            "level_OPEX_fixed" => 0,
+            "resource_stored" => "Power",
+            "input" => Dict("Power" => 0.94, "Auxiliary" => 0.05),
+            "output" => Dict("Power" => 0.96),
+        )
+        node_type = EMInp.NODE_MAP[node_data["type"]]
+        args = (node_data, case_data, BaseStoryline(), modeltype)
+        n = @test_logs EMInp.create_single_node(node_type, "storage", args...)
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test all(getproperty(n, f) == getproperty(n_ref, f) for f ∈ fieldnames(typeof(n)))
+    end
+
+    @testset "Writing" begin
+        # Test that the node is written to input files through the method for a `Storage`
+        # and read again
+        # - EMInp.input_map(node::Storage)
+        case, modeltype = stor_eff_case()
+        𝒯 = get_time_struct(case)
+        dir = mktempdir()
+        create_input_files(case, modeltype, dir; casename = "case_stor_eff")
+        case_inp, _ = setup_case(dir, OperationalModel, 𝒯, BaseCase("case_stor_eff"))
+        n = only(filter(n -> n.id == "storage", get_nodes(case_inp)))
+        n_ref = get_nodes(case)[3]
+        @test typeof(n) == typeof(n_ref)
+        @test charge(n) == charge(n_ref)
+        @test level(n) == level(n_ref)
+        @test storage_resource(n) == power
+        @test issetequal(inputs(n), [power, aux])
+        @test inputs(n, power) == 0.94
+        @test inputs(n, aux) == 0.05
+        @test outputs(n) == [power]
+        @test outputs(n, power) == 0.96
+        @test isempty(node_data(n))
+    end
+end

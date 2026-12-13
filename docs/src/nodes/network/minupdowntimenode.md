@@ -68,6 +68,8 @@ The standard fields are given as:
 !!! tip
     The fields `min_time_up` and `min_time_down` are defined in terms of operational period durations and should be consistent with the time granularity of the model.
 
+The fields in input files are described in the Section *[`MinUpDownTimeNode`](@ref how_to-inp-minupdowntimenode)* of the page on input files.
+
 ## [Mathematical description](@id nodes-minupdowntimenode-math)
 
 [`MinUpDownTimeNode`](@ref) introduces integer-based logic and sequencing constraints, in addition to standard flow and capacity formulations of [`NetworkNode`](@extref EnergyModelsBase nodes-network_node)s.
